@@ -55,8 +55,10 @@ final class HealthController extends AbstractController
 ```
 <!-- @endcode-block -->
 
-- `up` — daemon responds to ping.
-- `direct-mode` — daemon unreachable, the bundle falls through.
+- `up` — the daemon's socket file exists (a passive
+  `file_exists()` check; not an active ping).
+- `direct-mode` — the socket doesn't exist, the bundle would
+  fall through to direct connections.
 - `503` — probe itself failed.
 
 Wire into your liveness aggregator (Kubernetes probe, Pingdom,
@@ -64,29 +66,17 @@ Better Uptime).
 
 ## 2 — Detailed health probe
 
-A more useful endpoint shows session count and uptime:
+`OpcuaManager` does not expose a `daemonStats()` method. The
+only daemon-side probe it ships is `isSessionManagerRunning()`
+(a `file_exists` check on the Unix socket — see the previous
+section).
 
-<!-- @code-block language="php" label="detail probe" -->
-```php
-#[Route('/health/opcua/detail', methods: ['GET'])]
-public function detail(): JsonResponse
-{
-    if (!$this->opcua->isSessionManagerRunning()) {
-        return $this->json(['status' => 'direct-mode']);
-    }
-
-    // daemonStats() pings the daemon and returns its session count + uptime
-    $stats = $this->opcua->daemonStats();
-
-    return $this->json([
-        'status'       => 'up',
-        'sessions'     => $stats['sessions']       ?? 0,
-        'uptime'       => $stats['uptime']         ?? 0.0,
-        'auto_publish' => $stats['auto_publish']   ?? false,
-    ]);
-}
-```
-<!-- @endcode-block -->
+For richer daemon stats — session count, uptime, in-flight
+requests — open an IPC connection directly and call a
+daemon-side admin verb if your `opcua-session-manager` version
+supports one. Alternatively, surface the same information via a
+listener-side counter (see "Notification flow" below) plus
+systemd's `MainPID` / log inspection.
 
 ## 3 — Notification flow
 
@@ -96,7 +86,7 @@ Track event throughput with a tiny listener + cache counter:
 ```php
 namespace App\EventListener;
 
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
@@ -231,17 +221,14 @@ final class ExportOpcuaMetricsCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        if (!$this->opcua->isSessionManagerRunning()) {
-            return Command::SUCCESS;
-        }
+        // Push the only signal the manager natively exposes — whether the
+        // daemon's Unix socket exists. For richer stats (session count,
+        // uptime) you'll need to wire your own IPC-level probe to the
+        // daemon (see opcua-session-manager's IPC docs) or accumulate
+        // counters from event listeners.
+        $alive = (int) $this->opcua->isSessionManagerRunning();
 
-        $stats = $this->opcua->daemonStats();
-
-        $metrics = sprintf(
-            "opcua_sessions %d\nopcua_uptime_seconds %f\n",
-            $stats['sessions'] ?? 0,
-            $stats['uptime'] ?? 0.0,
-        );
+        $metrics = sprintf("opcua_socket_present %d\n", $alive);
 
         $this->http->request('POST', $this->pushGatewayUrl . '/metrics/job/opcua', [
             'body' => $metrics,
@@ -281,8 +268,7 @@ Symfony's WebProfilerBundle can show OPC UA calls — see
 | Rule                                              | Trigger / threshold                  | Likely cause                          |
 | ------------------------------------------------- | ------------------------------------ | ------------------------------------- |
 | `isSessionManagerRunning()` returns false          | > 1 minute                            | Daemon down, socket gone              |
-| `daemonStats().sessions == 0`                     | > 5 minutes with auto-publish on      | All sessions lost, server unreachable  |
-| No `DataChangeReceived`                            | > 5 minutes                           | Subscriptions dropped                 |
+| No `DataChangeReceived`                            | > 5 minutes with auto-publish on      | All subscriptions dropped              |
 | ERROR-level logs                                   | > 10/minute                           | Something's actively wrong            |
 | Daemon memory                                      | > 1.5× normal                         | Leak in a third-party module/listener  |
 
@@ -292,8 +278,11 @@ For one-shot diagnostics:
 
 <!-- @code-block language="bash" label="netcat probe" -->
 ```bash
-echo '{"id":1,"t":"req","method":"ping","args":[]}' \
-    | nc -U /var/run/opcua/sessions.sock | jq .
+# The IPC envelope is length-prefixed JSON. The request shape is
+# {"command":"...", "sessionId":"...", "method":"...", "params":{}, "authToken":"..."}.
+# Use the helper script in opcua-session-manager's docs (it handles
+# the 4-byte length prefix).
+opcua-session-manager-probe /var/run/opcua/sessions.sock
 ```
 <!-- @endcode-block -->
 

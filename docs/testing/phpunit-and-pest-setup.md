@@ -328,7 +328,7 @@ protected function setUp(): void
 
 <!-- @code-block language="php" label="event spy" -->
 ```php
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 
 $dispatched = [];
 static::getContainer()

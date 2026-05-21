@@ -1,6 +1,6 @@
 ---
 eyebrow: 'Docs · Using the client'
-lede:    'Fluent builders for read, write, browse, methods, subscriptions, history. The same upstream API, used through the autowired Symfony service.'
+lede:    'Fluent builders for read, write, browse, methods, subscriptions, translateBrowsePaths. The same upstream API, used through the autowired Symfony service.'
 
 see_also:
   - { href: '../operations/reading.md',     meta: '6 min' }
@@ -17,49 +17,59 @@ next: { label: 'Reading',              href: '../operations/reading.md' }
 The Symfony bundle adds nothing on top — you call the same
 builders through the autowired client.
 
-## Six builders
+## How builders are obtained
 
-| Builder              | One-shot shortcut                    |
-| -------------------- | ------------------------------------- |
-| `ReadBuilder`         | `$client->read('ns=2;s=Speed')`       |
-| `WriteBuilder`        | `$client->write('ns=2;s=Setpoint', 75.0)` |
-| `BrowseBuilder`       | `$client->browse('ns=0;i=85')`        |
-| `CallBuilder`         | `$client->callMethod(...)`            |
-| `SubscriptionBuilder` | `$client->subscribe(...)`             |
-| `HistoryBuilder`      | `$client->historyBuilder()->...->execute()` |
+There is **no `readBuilder()` / `writeBuilder()` / `browseBuilder()` /
+`callBuilder()` / `historyBuilder()` method**. Instead, several of
+the multi-operation methods accept `?array $items`:
 
-Each follows the same pattern: chainable setters → `execute()`
-(or operation-named) → typed result.
+- Called **with an array** they execute one round-trip and return
+  the result array.
+- Called **with `null`** (or no args) they return the fluent
+  builder.
 
-## Read builder
+| Method                                 | Return when `null`               | Return when called with args |
+| -------------------------------------- | -------------------------------- | ---------------------------- |
+| `readMulti(?array $items = null)`      | `ReadMultiBuilder`                | `DataValue[]`                 |
+| `writeMulti(?array $items = null)`     | `WriteMultiBuilder`               | `int[]` (status codes)        |
+| `translateBrowsePaths(?array $paths)`  | `BrowsePathsBuilder`              | `BrowsePathResult[]`          |
+| `createMonitoredItems(int $sid, ?array $items = null)` | `MonitoredItemsBuilder` | `MonitoredItemCreateResult[]` |
+
+The history API has **no builder** — it's three flat methods
+(`historyReadRaw`, `historyReadProcessed`, `historyReadAtTime`).
+See [Operations · History](../operations/history.md).
+
+The single-node convenience methods (`read`, `write`, `browse`,
+`call`) are not builders — they round-trip immediately.
+
+## Read — `readMulti(null)` builder
 
 <!-- @code-block language="php" label="batch read" -->
 ```php
-use PhpOpcua\Client\OpcUaClientInterface;
 use PhpOpcua\Client\Types\AttributeId;
 
 $client = $this->opcua->connect();
 
+// One-shot single read
+$dv = $client->read('ns=2;s=Speed');
+
 // Batch — many tags, one round-trip
-$values = $client->readBuilder()
+$values = $client->readMulti(null)
     ->node('ns=2;s=Speed')
     ->node('ns=2;s=Temperature')
     ->node('ns=2;s=Pressure')
-    ->executeMany();
+    ->execute();
 
 // Non-Value attribute
-$displayName = $client->readBuilder()
-    ->node('ns=2;s=Speed')
-    ->attribute(AttributeId::DisplayName)
-    ->execute()
+$displayName = $client->read('ns=2;s=Speed', AttributeId::DisplayName)
     ->getValue();
 ```
 <!-- @endcode-block -->
 
-`executeMany()` returns an array of `DataValue` in the order
-of nodes added. See [Operations · Reading](../operations/reading.md).
+`execute()` returns an array of `DataValue` in the order of nodes
+added. See [Operations · Reading](../operations/reading.md).
 
-## Write builder
+## Write — `writeMulti(null)` builder
 
 <!-- @code-block language="php" label="batch write" -->
 ```php
@@ -68,86 +78,104 @@ use PhpOpcua\Client\Types\BuiltinType;
 $client = $this->opcua->connect();
 
 // Batch
-$client->writeBuilder()
-    ->value('ns=2;s=Setpoint', 75.0)
-    ->value('ns=2;s=Mode',     'Auto')
-    ->value('ns=2;s=Run',      true)
-    ->execute();
-
-// Explicit type override
-$client->writeBuilder()
-    ->value('ns=2;s=BigCounter', 9_999_999_999, BuiltinType::Int64)
+$statuses = $client->writeMulti(null)
+    ->node('ns=2;s=Setpoint')->typed(75.0, BuiltinType::Float)
+    ->node('ns=2;s=Mode')->value('Auto')
+    ->node('ns=2;s=Run')->value(true)
     ->execute();
 ```
 <!-- @endcode-block -->
 
-See [Operations · Writing](../operations/writing.md) for the
-auto-detection rules.
+The builder is "stage-based": call `->node(...)` first, then
+`->value(...)` (auto-detect) or `->typed(..., BuiltinType::...)`
+(explicit). See [Operations · Writing](../operations/writing.md)
+for the auto-detection rules.
 
-## Browse builder
+## Browse — `browse()` is one-shot
+
+`browse()` runs immediately:
 
 <!-- @code-block language="php" label="browse" -->
 ```php
-$nodes = $client->browseBuilder()
-    ->from('ns=2;s=Folder')
-    ->referenceType('Organizes')
-    ->nodeClass('Variable')
-    ->execute();
+use PhpOpcua\Client\Types\BrowseDirection;
+use PhpOpcua\Client\Types\NodeClass;
 
-$tree = $client->browseRecursive('ns=4;s=Tags', maxDepth: 5);
+$client = $this->opcua->connect();
+
+$nodes = $client->browse(
+    'ns=2;s=Folder',
+    BrowseDirection::Forward,
+    true,                                 // includeSubtypes
+    NodeClass::Variable->value,           // nodeClassMask
+);
+
+$tree = $client->browseRecursive(
+    'ns=4;s=Tags',
+    BrowseDirection::Forward,
+    maxDepth: 5,
+);
 ```
 <!-- @endcode-block -->
 
 See [Operations · Browsing](../operations/browsing.md).
 
-## Call builder
+## Translate browse paths — `translateBrowsePaths(null)` builder
 
-<!-- @code-block language="php" label="call method" -->
+<!-- @code-block language="php" label="translate paths" -->
 ```php
-[$status, $outputs] = $client->callBuilder()
-    ->method('ns=2;s=Recipe', 'ns=2;s=Recipe.Load')
-    ->input('NewRecipe')
-    ->input(42)
+$results = $client->translateBrowsePaths(null)
+    ->from('ns=2;s=Folder')
+    ->path('/Subfolder/Speed')
+    ->from('ns=2;s=Folder')
+    ->path('/Subfolder/Temperature')
     ->execute();
 ```
 <!-- @endcode-block -->
 
-See [Operations · Method calls](../operations/method-calls.md).
+Returns `BrowsePathResult[]` — *not* a list of strings.
 
-## Subscription builder
+## Method call — `call()` is one-shot
 
-<!-- @code-block language="php" label="subscribe (direct mode)" -->
 ```php
-$sub = $client->subscribe(
-    publishingInterval: 500,
-    onData: function (string $nodeId, $dv) {
-        echo "$nodeId = {$dv->getValue()}\n";
-    },
+use PhpOpcua\Client\Types\CallResult;
+
+$result = $client->call(
+    'ns=2;s=Recipe',                 // object
+    'ns=2;s=Recipe.Load',            // method
+    ['NewRecipe', 42],               // input arguments
 );
 
-$sub->monitor('ns=2;s=Speed');
-$sub->run();    // blocks
+// $result is a CallResult: $result->statusCode (int), $result->outputArguments (array)
 ```
-<!-- @endcode-block -->
 
-In managed mode with `auto_publish: true`, subscriptions deliver
-via the Symfony EventDispatcher instead — see
+There is **no `callBuilder()`** and **no `callMethod()`**. The
+return value is a `CallResult` object — not a `[int, array]`
+tuple. See [Operations · Method calls](../operations/method-calls.md).
+
+## Subscription — flat API
+
+The subscription API is **not a fluent builder**:
+
+```php
+$sub = $client->createSubscription(publishingInterval: 500.0);
+
+$client->createMonitoredItems(
+    $sub->subscriptionId,
+    [['nodeId' => 'ns=2;s=Speed', 'clientHandle' => 1]],
+);
+
+// In direct mode: drive the publish loop
+while (true) { $client->publish(); }
+```
+
+In managed mode with `auto_publish: true`, the daemon drives the
+loop and notifications arrive on the EventDispatcher as
+`DataChangeReceived` events — see
 [Session manager · Auto-publish](../session-manager/auto-publish.md)
 and [Events · Data events](../events/data-events.md).
 
-## History builder
-
-<!-- @code-block language="php" label="history" -->
-```php
-$values = $client->historyBuilder()
-    ->node('ns=2;s=Speed')
-    ->between(new \DateTimeImmutable('-1 hour'), new \DateTimeImmutable())
-    ->aggregate('Average', interval: '5 minutes')
-    ->execute();
-```
-<!-- @endcode-block -->
-
-See [Operations · History](../operations/history.md).
+`createMonitoredItems(null)` returns a `MonitoredItemsBuilder`
+for ergonomic item construction.
 
 ## Chaining with `connect()`
 
@@ -157,62 +185,58 @@ Every builder is rooted in a connection:
 ```php
 $values = $this->opcua
     ->connect('historian')
-    ->readBuilder()
+    ->readMulti(null)
     ->node('ns=4;s=Tag1')
     ->node('ns=4;s=Tag2')
-    ->executeMany();
+    ->execute();
 ```
 <!-- @endcode-block -->
 
 Reads left-to-right: pick connection → pick builder → set
 parameters → execute.
 
-## When to use the builder vs the shortcut
+## When to use the builder vs the one-shot
 
-| Operation              | Shortcut available?     | Use the builder when…                          |
-| ---------------------- | ----------------------- | ---------------------------------------------- |
-| Read one Value         | `$client->read(...)`    | Non-Value attribute, batch, type info           |
-| Write one Value        | `$client->write(...)`   | Explicit type, batch                            |
-| Browse one folder      | `$client->browse(...)`  | Filtering, recursive                            |
-| Subscribe              | (none)                  | Always — subscriptions are stateful             |
-| Method call            | (none)                  | Always                                          |
-| History                | (none)                  | Always — history is parameter-heavy             |
+| Operation              | One-shot                            | Use the builder when…                          |
+| ---------------------- | ----------------------------------- | ---------------------------------------------- |
+| Read one Value         | `$client->read(...)`                 | Non-Value attribute, batch                      |
+| Write one Value        | `$client->write(...)`                | Explicit type, batch                            |
+| Browse one folder      | `$client->browse(...)`               | (no builder — pass args directly)               |
+| Method call            | `$client->call(...)`                 | (no builder)                                    |
+| History                | `$client->historyReadRaw(...)`       | (no builder — three flat methods)               |
 
-For the most common single-node operations, the shortcut is
-fine; for everything else, the builder.
+## Builders accumulate state — don't reuse
 
-## Builders are stateless across calls
-
-Each builder is an instance with its own state. Don't reuse a
-configured builder across iterations — start fresh:
+Each builder is a fresh instance. Don't reuse a configured
+builder across iterations:
 
 <!-- @code-block language="php" label="don't reuse" -->
 ```php
-$builder = $client->readBuilder();
+// OK — single batch:
+$builder = $client->readMulti(null);
 foreach ($tags as $node) {
-    $builder->node($node);    // accumulates state!
+    $builder->node($node);
 }
-$values = $builder->executeMany();  // OK once
+$values = $builder->execute();
 
-// NOT this — second iteration leaks state:
+// NOT this — second iteration leaks the first's state:
+$builder = $client->readMulti(null);
 foreach ($groups as $group) {
-    $builder = $client->readBuilder();
     foreach ($group as $node) {
         $builder->node($node);
     }
-    $values = $builder->executeMany();
+    $values = $builder->execute();  // accumulates across groups!
 }
 ```
 <!-- @endcode-block -->
 
-Each `readBuilder()` call returns a fresh builder.
+Call the `*Multi(null)` accessor again for each fresh batch.
 
 ## Static analysis
 
-Both PHPStan and Psalm resolve builder return types from the
-fluent setters. `$client->readBuilder()->node('...')` is
-`ReadBuilder`, `->execute()` is `DataValue`. No type
-annotations needed.
+PHPStan / Psalm resolve builder return types from the fluent
+setters. `$client->readMulti(null)->node('...')->execute()` is
+`DataValue[]`. No annotations needed.
 
 ## Async / queued builders
 
@@ -229,11 +253,11 @@ final class SampleBatchHandler
 
     public function __invoke(SampleBatch $message): void
     {
-        $builder = $this->client->readBuilder();
+        $builder = $this->client->readMulti(null);
         foreach ($message->nodeIds as $node) {
             $builder->node($node);
         }
-        $values = $builder->executeMany();
+        $values = $builder->execute();
         // ...
     }
 }
@@ -245,7 +269,7 @@ See [Integrations · Messenger](../integrations/messenger.md).
 ## Reference
 
 The builder classes themselves are documented in the upstream
-[`opcua-client` docs](https://github.com/php-opcua/opcua-client/blob/master/docs/operations/reading-attributes.md).
+[`opcua-client` docs](https://github.com/php-opcua/opcua-client/blob/master/docs/reference/client-api.md).
 The Symfony bundle adds nothing — the API is the same.
 
 ## Where to read next

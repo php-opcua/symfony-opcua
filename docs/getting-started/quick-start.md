@@ -251,15 +251,17 @@ A subscription delivers value changes via the EventDispatcher
 ```php
 namespace App\EventListener;
 
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 final class StoreSpeedReading
 {
+    private const SPEED_HANDLE = 1;
+
     #[AsEventListener]
     public function __invoke(DataChangeReceived $event): void
     {
-        if ($event->nodeId === 'ns=2;s=Speed') {
+        if ($event->clientHandle === self::SPEED_HANDLE) {
             // ... persist
         }
     }

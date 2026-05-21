@@ -203,7 +203,7 @@ inject either type:
 ```php
 namespace App\EventListener;
 
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use PhpOpcua\SymfonyOpcua\OpcuaManager;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 

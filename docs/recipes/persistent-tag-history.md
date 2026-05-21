@@ -35,17 +35,19 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity]
 #[ORM\Table(name: 'plc_readings', indexes: [
-    new ORM\Index(name: 'idx_node_at',       columns: ['node_id', 'source_at']),
-    new ORM\Index(name: 'idx_connection_at', columns: ['connection', 'source_at']),
+    new ORM\Index(name: 'idx_handle_at', columns: ['client_handle', 'source_at']),
+    new ORM\Index(name: 'idx_node_at',   columns: ['node_id', 'source_at']),
 ])]
 class PlcReading
 {
     #[ORM\Id, ORM\GeneratedValue, ORM\Column(type: 'bigint')]
     public ?int $id = null;
 
-    #[ORM\Column(type: 'string', length: 64)]
-    public string $connection = 'default';
+    /** The clientHandle the event carried — resolves to nodeId via app-side map. */
+    #[ORM\Column(type: 'integer')]
+    public int $clientHandle;
 
+    /** Resolved tag identifier (denormalised — populate from the handle map). */
     #[ORM\Column(type: 'string', length: 255)]
     public string $nodeId;
 
@@ -74,7 +76,7 @@ class PlcReading
 namespace App\EventListener;
 
 use App\Message\StoreReading;
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -86,11 +88,10 @@ final class BufferReading
     public function __invoke(DataChangeReceived $event): void
     {
         $this->bus->dispatch(new StoreReading(
-            connection: $event->connection,
-            nodeId:     $event->nodeId,
-            value:      $event->dataValue->getValue(),
-            statusCode: $event->dataValue->statusCode,
-            sourceAt:   $event->dataValue->sourceTimestamp ?? new \DateTimeImmutable(),
+            clientHandle: $event->clientHandle,
+            value:        $event->dataValue->getValue(),
+            statusCode:   $event->dataValue->statusCode,
+            sourceAt:     $event->dataValue->sourceTimestamp ?? new \DateTimeImmutable(),
         ));
     }
 }
@@ -106,8 +107,7 @@ namespace App\Message;
 final readonly class StoreReading
 {
     public function __construct(
-        public string $connection,
-        public string $nodeId,
+        public int $clientHandle,
         public mixed $value,
         public int $statusCode,
         public \DateTimeImmutable $sourceAt,
@@ -145,11 +145,10 @@ final class StoreReadingHandler
         if ($msg->statusCode !== 0) return;
 
         $this->redis->rpush('plc.batch', json_encode([
-            'connection' => $msg->connection,
-            'nodeId'     => $msg->nodeId,
-            'value'      => $msg->value,
-            'statusCode' => $msg->statusCode,
-            'sourceAt'   => $msg->sourceAt->format('Y-m-d H:i:s.u'),
+            'clientHandle' => $msg->clientHandle,
+            'value'        => $msg->value,
+            'statusCode'   => $msg->statusCode,
+            'sourceAt'     => $msg->sourceAt->format('Y-m-d H:i:s.u'),
         ]));
 
         if ($this->redis->llen('plc.batch') >= self::BATCH_SIZE) {
@@ -172,17 +171,19 @@ final class StoreReadingHandler
         $params = [];
         foreach ($rows as $r) {
             $isNum = is_numeric($r['value']);
-            $values[] = '(?, ?, ?, ?, ?, ?, NOW())';
-            $params[] = $r['connection'];
-            $params[] = $r['nodeId'];
+            $values[] = '(?, ?, ?, ?, ?, NOW())';
+            $params[] = $r['clientHandle'];
             $params[] = $isNum ? $r['value'] : null;
             $params[] = $isNum ? null         : (string) $r['value'];
             $params[] = $r['statusCode'];
             $params[] = $r['sourceAt'];
         }
 
+        // PostgreSQL / MySQL multi-row INSERT. Resolve client_handle
+        // → node_id in a view or at query time using your own
+        // application-side map.
         $sql = 'INSERT INTO plc_readings
-            (connection, node_id, value_numeric, value_text, status_code, source_at, created_at)
+            (client_handle, value_numeric, value_text, status_code, source_at, created_at)
             VALUES ' . implode(',', $values);
 
         $this->db->executeStatement($sql, $params);

@@ -198,8 +198,9 @@ foreach ($machine->getAlarms() as $alarm) {
 
 ## Subscribing to typed events
 
-The subscription side uses the raw `subscribe()` API; the
-listener decodes with `opcua-client-nodeset` helpers:
+The subscription side uses the raw `createSubscription()` /
+`createEventMonitoredItem()` API; the listener decodes with
+`opcua-client-nodeset` helpers:
 
 <!-- @code-block language="php" label="typed event listener" -->
 ```php
@@ -207,7 +208,7 @@ namespace App\EventListener;
 
 use App\Entity\AxisAlarm as AxisAlarmEntity;
 use Doctrine\ORM\EntityManagerInterface;
-use PhpOpcua\Client\Events\EventNotificationReceived;
+use PhpOpcua\Client\Event\EventNotificationReceived;
 use PhpOpcua\Client\Nodeset\MachineTool\AlarmDecoder;
 use PhpOpcua\Client\Nodeset\MachineTool\AxisAlarm;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -219,16 +220,17 @@ final class HandleMachineToolAlarm
     #[AsEventListener]
     public function __invoke(EventNotificationReceived $event): void
     {
-        if (!$event->eventType) return;
+        $f = $event->eventFields;
+        if (empty($f['EventType'])) return;
 
         $alarm = AlarmDecoder::decode($event);
 
         if ($alarm instanceof AxisAlarm) {
             $entity = (new AxisAlarmEntity())
-                ->setMachineId($event->connection)
+                ->setClientHandle($event->clientHandle)
                 ->setAxisId($alarm->axisId)
                 ->setMessage($alarm->message)
-                ->setSeverity($event->severity);
+                ->setSeverity((int) ($f['Severity'] ?? 0));
 
             $this->em->persist($entity);
             $this->em->flush();

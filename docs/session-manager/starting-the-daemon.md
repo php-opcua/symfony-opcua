@@ -193,23 +193,12 @@ reconnect on the next IPC call.
 
 ## Multiple daemons
 
-The bundle supports multiple daemons via per-connection
-`socket_path` overrides. Pattern:
-
-<!-- @code-block language="bash" label="two daemons" -->
-```bash
-# Tenant A
-APP_ENV=prod php bin/console opcua:session \
-    --socket-path=/var/run/opcua/tenant-a.sock &
-
-# Tenant B (different .env)
-APP_ENV=prod_tenant_b php bin/console opcua:session \
-    --socket-path=/var/run/opcua/tenant-b.sock &
-```
-<!-- @endcode-block -->
-
-The bundle doesn't yet accept `--socket-path` flag — set
-`OPCUA_SOCKET_PATH` env var per daemon invocation:
+The `opcua:session` command does **not** accept a
+`--socket-path` flag — its only options are `--timeout`,
+`--cleanup-interval`, `--max-sessions`, `--socket-mode`. To run
+multiple daemons on different socket paths, wire
+`session_manager.socket_path` through an env var and launch each
+daemon with a different env value:
 
 <!-- @code-block language="bash" label="env-per-daemon" -->
 ```bash
@@ -218,7 +207,13 @@ OPCUA_SOCKET_PATH=/var/run/opcua/tenant-b.sock php bin/console opcua:session &
 ```
 <!-- @endcode-block -->
 
-With the bundle config pointing at `%env(OPCUA_SOCKET_PATH)%`.
+With the bundle config pointing at `%env(OPCUA_SOCKET_PATH)%`:
+
+```text
+php_opcua_symfony_opcua:
+    session_manager:
+        socket_path: '%env(OPCUA_SOCKET_PATH)%'
+```
 
 See [Recipes · Multi-plant tenant](../recipes/multi-plant-tenant.md).
 

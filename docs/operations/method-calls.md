@@ -26,10 +26,27 @@ A method call needs:
 2. The **method** — the method node itself.
 3. **Input arguments** — matching the method's `InputArguments`.
 
-Returns:
+Returns a `CallResult` object with:
 
-- A **call status** (`int` — 0 = good).
-- An array of **output arguments**.
+- `$statusCode` (int — `0` means *Good*).
+- `$outputArguments` (`array<int, mixed>` — the typed outputs).
+
+## The real API — `call()`
+
+The method is named `call()` (not `callMethod`). The signature is
+positional:
+
+```php
+public function call(
+    NodeId|string $objectId,
+    NodeId|string $methodId,
+    array $inputArguments = [],
+): CallResult;
+```
+
+There is **no `callBuilder()` / `callMethod()`** method, and the
+return value is **not** a `[int, array]` tuple — it is a
+`CallResult` object.
 
 ## Basic call
 
@@ -43,69 +60,58 @@ final class RecipeService
 
     public function load(string $recipeName, int $line): bool
     {
-        [$status, $outputs] = $this->client->callMethod(
-            objectNodeId: 'ns=2;s=Recipe',
-            methodNodeId: 'ns=2;s=Recipe.Load',
-            inputs: [$recipeName, $line],
+        $result = $this->client->call(
+            'ns=2;s=Recipe',                 // object node
+            'ns=2;s=Recipe.Load',            // method node
+            [$recipeName, $line],            // input arguments
         );
 
-        if ($status !== 0) {
+        if ($result->statusCode !== 0) {
             throw new \RuntimeException(
-                sprintf('Recipe load failed: 0x%X', $status)
+                sprintf('Recipe load failed: 0x%X', $result->statusCode)
             );
         }
 
-        return (bool) $outputs[0];
+        return (bool) ($result->outputArguments[0] ?? false);
     }
 }
 ```
 <!-- @endcode-block -->
 
-The return is `[int $status, array $outputs]` — destructure
-inline.
+## Explicit-typed inputs
 
-## Builder form
+For arguments where you must pin the OPC UA type explicitly,
+wrap them in a typed `Variant` (or pass them via a `DataValue`
+your value-coercion layer accepts):
 
-<!-- @code-block language="php" label="builder" -->
-```php
-[$status, $outputs] = $this->client->callBuilder()
-    ->method('ns=2;s=Recipe', 'ns=2;s=Recipe.Load')
-    ->input($recipeName)
-    ->input($line)
-    ->execute();
-```
-<!-- @endcode-block -->
-
-For explicit-typed inputs:
-
-<!-- @code-block language="php" label="typed inputs" -->
 ```php
 use PhpOpcua\Client\Types\BuiltinType;
+use PhpOpcua\Client\Types\Variant;
 
-[$status, $outputs] = $this->client->callBuilder()
-    ->method('ns=2;s=Recipe', 'ns=2;s=Recipe.Load')
-    ->input($recipeName, BuiltinType::String)
-    ->input($line,       BuiltinType::UInt32)
-    ->execute();
+$result = $this->client->call(
+    'ns=2;s=Recipe',
+    'ns=2;s=Recipe.Load',
+    [
+        new Variant($recipeName, BuiltinType::String),
+        new Variant($line,        BuiltinType::UInt32),
+    ],
+);
 ```
-<!-- @endcode-block -->
 
 ## Discovering signatures
 
 Method nodes carry `InputArguments` and `OutputArguments`
 property nodes:
 
-<!-- @code-block language="php" label="discover" -->
 ```php
 $inputs = $this->client->read('ns=2;s=Recipe.Load.InputArguments')->getValue();
 foreach ($inputs as $arg) {
     echo "{$arg->name} : {$arg->dataType} ({$arg->description})\n";
 }
 ```
-<!-- @endcode-block -->
 
-Always read signatures when integrating with a new method — argument
-naming and ordering vary by server.
+Always read signatures when integrating with a new method —
+argument naming and ordering vary by server.
 
 ## Alarm acknowledgement — Notifier integration
 
@@ -118,6 +124,7 @@ namespace App\Service;
 
 use PhpOpcua\Client\OpcUaClientInterface;
 use PhpOpcua\Client\Types\BuiltinType;
+use PhpOpcua\Client\Types\Variant;
 
 final class AlarmAcknowledgeService
 {
@@ -127,15 +134,18 @@ final class AlarmAcknowledgeService
     {
         $eventId = hex2bin($eventIdHex);
 
-        [$status, ] = $this->client->callBuilder()
-            ->method('ns=0;i=2782', 'ns=0;i=9111')   // ConditionType, Acknowledge
-            ->input($eventId, BuiltinType::ByteString)
-            ->input(['locale' => 'en', 'text' => $comment])
-            ->execute();
+        $result = $this->client->call(
+            'ns=0;i=2782',                                                   // ConditionType
+            'ns=0;i=9111',                                                   // Acknowledge
+            [
+                new Variant($eventId, BuiltinType::ByteString),
+                ['locale' => 'en', 'text' => $comment],                       // LocalizedText
+            ],
+        );
 
-        if ($status !== 0) {
+        if ($result->statusCode !== 0) {
             throw new \RuntimeException(
-                sprintf('Ack failed: 0x%X', $status)
+                sprintf('Ack failed: 0x%X', $result->statusCode)
             );
         }
         return true;
@@ -156,7 +166,7 @@ public function ack(
 ): JsonResponse {
     $this->denyAccessUnlessGranted('alarm.ack');
 
-    $comment = (string) json_decode($request->getContent(), true)['comment'] ?? '';
+    $comment = (string) (json_decode($request->getContent(), true)['comment'] ?? '');
     $svc->acknowledge($eventId, $comment);
 
     return $this->json(['status' => 'acked']);
@@ -178,8 +188,10 @@ See [Recipes · Alarm routing](../recipes/alarm-routing.md).
 | `Bad_UserAccessDenied`    | Session lacks permission                                   |
 | `Bad_NotExecutable`       | Method's `Executable` attribute is `false`                  |
 
-The bundle's `ServiceException` wraps the status with a
-human-readable message. Catch and surface.
+A non-zero status from `call()` returns inside the `CallResult` —
+the SDK will not raise unless the entire service fails (in which
+case you get a `ServiceException`). Catch the latter; check
+`$result->statusCode` for per-call failures.
 
 ## Read first, then call
 
@@ -192,10 +204,11 @@ if ($state !== 'Standby') {
     throw new \DomainException("Can't load recipe while line is $state");
 }
 
-$this->client->callBuilder()
-    ->method('ns=2;s=Recipe', 'ns=2;s=Recipe.Load')
-    ->input('NewRecipe')
-    ->execute();
+$this->client->call(
+    'ns=2;s=Recipe',
+    'ns=2;s=Recipe.Load',
+    ['NewRecipe'],
+);
 ```
 <!-- @endcode-block -->
 
@@ -217,10 +230,11 @@ public function load(string $recipeName, LockFactory $locks): void
         if ($state !== 'Standby') {
             throw new \DomainException("State is $state");
         }
-        $this->client->callBuilder()
-            ->method('ns=2;s=Recipe', 'ns=2;s=Recipe.Load')
-            ->input($recipeName)
-            ->execute();
+        $this->client->call(
+            'ns=2;s=Recipe',
+            'ns=2;s=Recipe.Load',
+            [$recipeName],
+        );
     } finally {
         $lock->release();
     }
@@ -271,14 +285,14 @@ final class LoadRecipeHandler
 
     public function __invoke(LoadRecipe $message): void
     {
-        [$status, ] = $this->client->callBuilder()
-            ->method('ns=2;s=Recipe', 'ns=2;s=Recipe.Load')
-            ->input($message->recipeName)
-            ->input($message->lineId)
-            ->execute();
+        $result = $this->client->call(
+            'ns=2;s=Recipe',
+            'ns=2;s=Recipe.Load',
+            [$message->recipeName, $message->lineId],
+        );
 
-        if ($status !== 0) {
-            throw new \RuntimeException(sprintf('Recipe load failed: 0x%X', $status));
+        if ($result->statusCode !== 0) {
+            throw new \RuntimeException(sprintf('Recipe load failed: 0x%X', $result->statusCode));
         }
     }
 }
@@ -293,14 +307,17 @@ retry strategy of 1.
 
 Discover the methods on an object:
 
-<!-- @code-block language="php" label="browse methods" -->
 ```php
-$methods = $this->client->browseBuilder()
-    ->from('ns=2;s=Recipe')
-    ->nodeClass('Method')
-    ->execute();
+use PhpOpcua\Client\Types\BrowseDirection;
+use PhpOpcua\Client\Types\NodeClass;
+
+$methods = $this->client->browse(
+    'ns=2;s=Recipe',
+    BrowseDirection::Forward,
+    true,
+    NodeClass::Method->value,
+);
 ```
-<!-- @endcode-block -->
 
 For each, read `InputArguments` / `OutputArguments` to build a
 complete signature map.

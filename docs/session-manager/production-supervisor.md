@@ -336,18 +336,28 @@ See [Recipes · Production deployment](../recipes/production-deployment.md).
 
 ## Health checks
 
-Liveness probe (works against Unix socket or TCP):
+For a quick liveness probe, check whether the daemon's Unix
+socket file exists:
 
 <!-- @code-block language="bash" label="terminal — probe" -->
 ```bash
-echo '{"id":1,"t":"req","method":"ping","args":[]}' \
-    | nc -U /var/run/opcua/sessions.sock | grep -q '"ok":true'
+test -S /var/run/opcua/sessions.sock
 echo $?
 ```
 <!-- @endcode-block -->
 
-`0` = healthy. Wire into your monitoring — Datadog, Prometheus
-blackbox, etc. See [Monitoring the daemon](./monitoring-the-daemon.md).
+`0` = the socket exists (and is a socket). This matches what
+`OpcuaManager::isSessionManagerRunning()` does — a passive
+`file_exists` check, not an active ping. For a deeper probe,
+exchange a real `opcua-session-manager` IPC envelope (length-
+prefixed JSON with `{command, sessionId, method, params,
+authToken}`); the matching response is
+`{success, data, error}`. See `opcua-session-manager`'s
+[envelope-and-framing](https://github.com/php-opcua/opcua-session-manager/blob/master/docs/ipc/envelope-and-framing.md)
+docs for the wire format.
+
+Wire into your monitoring — Datadog, Prometheus blackbox, etc.
+See [Monitoring the daemon](./monitoring-the-daemon.md).
 
 ## Resource limits
 

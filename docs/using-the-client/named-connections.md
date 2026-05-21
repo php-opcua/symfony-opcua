@@ -51,10 +51,11 @@ final class PlantService
 
         // Named
         $lineB = $this->opcua->connect('plc-line-b')->read('ns=2;s=Output');
-        $hist  = $this->opcua->connect('historian')->historyBuilder()
-                    ->node('ns=4;s=DailyTotal')
-                    ->between(new \DateTimeImmutable('-1 day'), new \DateTimeImmutable())
-                    ->execute();
+        $hist  = $this->opcua->connect('historian')->historyReadRaw(
+            'ns=4;s=DailyTotal',
+            new \DateTimeImmutable('-1 day'),
+            new \DateTimeImmutable(),
+        );
 
         return ['live' => $live, 'lineB' => $lineB, 'history' => $hist];
     }
@@ -122,9 +123,11 @@ $opcua->disconnectAll();
 <!-- @endcode-block -->
 
 After `disconnect`, the next `connect('plc-line-b')` opens a
-fresh client. The `OpcuaManager` registers a shutdown function
-to clean up at PHP exit, so explicit `disconnectAll()` is rarely
-needed.
+fresh client. The bundle does not register a global shutdown
+hook; cached clients are released by normal PHP object teardown
+when the process exits. Explicit `disconnectAll()` is useful in
+long-running workers if you need a deterministic point at which
+to release sessions.
 
 ## Dynamic routing
 
@@ -197,17 +200,23 @@ php bin/console debug:config php_opcua_symfony_opcua connections
 ```
 <!-- @endcode-block -->
 
-Or programmatically:
+Or, from a service that already has `OpcuaManager` injected,
+write a small helper that introspects the constructor `$config`:
 
 <!-- @code-block language="php" label="listing" -->
 ```php
-$names = array_keys($container->getParameter('php_opcua_symfony_opcua_connections'));
+// Inside a custom service that extends or wraps OpcuaManager:
+$names = array_keys($this->configArray['connections'] ?? []);
 ```
 <!-- @endcode-block -->
 
-(The bundle doesn't expose a `getConnectionNames()` helper on
-`OpcuaManager` — but the `config` array it was constructed with
-holds them under `$config['connections']`.)
+The bundle does not export the merged config as a container
+parameter — there is no `%php_opcua_symfony_opcua.config%` or
+`php_opcua_symfony_opcua_connections` parameter. If you need it
+in another service, copy the relevant slice into your own
+`parameters:` block in `services.yaml`, or write a small
+service that takes `OpcuaManager` and exposes the connection
+names you need.
 
 ## Naming conventions
 
@@ -232,19 +241,21 @@ final class HealthController extends AbstractController
 {
     public function __construct(
         private OpcuaManager $opcua,
-        private array $opcuaConfig,    // injected via container param
+        /** @var list<string> */
+        private array $connectionNames,    // bound via services.yaml
     ) {}
 
     #[Route('/health/opcua', methods: ['GET'])]
     public function opcua(): JsonResponse
     {
         $results = [];
-        foreach (array_keys($this->opcuaConfig['connections']) as $name) {
+        foreach ($this->connectionNames as $name) {
             try {
                 $this->opcua->connect($name)->read('i=2256');   // ServerStatus
                 $results[$name] = 'ok';
             } catch (\Throwable $e) {
-                $results[$name] = 'unhealthy: ' . class_basename($e);
+                $shortName = (new \ReflectionClass($e))->getShortName();
+                $results[$name] = 'unhealthy: ' . $shortName;
             }
         }
         return $this->json($results);
@@ -253,20 +264,24 @@ final class HealthController extends AbstractController
 ```
 <!-- @endcode-block -->
 
-Wire the config array as a service parameter:
+Bind the list explicitly in `services.yaml` (the bundle doesn't
+export a `%php_opcua_symfony_opcua.config%` parameter):
 
 <!-- @code-block language="text" label="config/services.yaml" -->
 ```text
+parameters:
+    app.opcua_connections: ['default', 'plc-line-a', 'historian']
+
 services:
     App\Controller\HealthController:
         arguments:
-            $opcuaConfig: '%php_opcua_symfony_opcua.config%'
+            $connectionNames: '%app.opcua_connections%'
 ```
 <!-- @endcode-block -->
 
-(That parameter isn't exported by the bundle by default — you
-can mirror the config into `services.yaml` `parameters:` or
-inject `OpcuaManager` and iterate via your own list.)
+`class_basename()` is a Laravel helper and is not available in
+Symfony; the example above uses
+`(new \ReflectionClass($e))->getShortName()` instead.
 
 ## Where to read next
 

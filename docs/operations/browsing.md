@@ -17,9 +17,21 @@ references. Browsing is how you discover what's available.
 
 ## Flat browse
 
+`browse()` has a wider signature than the one-liner:
+
+```php
+browse(
+    NodeId|string $nodeId,
+    BrowseDirection $direction = BrowseDirection::Forward,
+    bool $includeSubtypes = true,
+    int $nodeClassMask = 0,        // 0 = all
+    bool $useCache = true,
+): array;  // ReferenceDescription[]
+```
+
 <!-- @code-block language="php" label="basic browse" -->
 ```php
-$nodes = $this->client->browse('ns=0;i=85');  // Objects folder
+$nodes = $this->client->browse('ns=0;i=85');  // Objects folder, defaults
 foreach ($nodes as $node) {
     echo "{$node->browseName} → {$node->nodeId}\n";
 }
@@ -41,7 +53,10 @@ Each entry is a `ReferenceDescription`:
 
 <!-- @code-block language="php" label="recursive" -->
 ```php
-$tree = $this->client->browseRecursive('ns=4;s=Tags', maxDepth: 5);
+$tree = $this->client->browseRecursive(
+    'ns=4;s=Tags',
+    maxDepth: 5,                   // named arg — 3rd positional
+);
 
 foreach ($tree as $entry) {
     echo str_repeat('  ', $entry->depth) . $entry->browseName . "\n";
@@ -49,17 +64,31 @@ foreach ($tree as $entry) {
 ```
 <!-- @endcode-block -->
 
-Default `maxDepth` is 10. Higher for deep address spaces.
+`browseRecursive` signature:
+`browseRecursive(NodeId|string $nodeId, BrowseDirection $direction =
+Forward, ?int $maxDepth = null, ?NodeId $referenceTypeId = null,
+bool $includeSubtypes = true, array $nodeClasses = []): array` —
+`maxDepth` is the **3rd** positional argument, so use it as a
+named arg when you skip `$direction`. Default depth (`null`)
+honours the bundle's `browse_max_depth` config (default 10).
 
 ## Filtered browse
 
+Pass the `$nodeClassMask` as an int bitmask built from
+`NodeClass` enum values. There is no fluent `->referenceType()`
+or `->nodeClass()` builder.
+
 <!-- @code-block language="php" label="filtered" -->
 ```php
-$variables = $this->client->browseBuilder()
-    ->from('ns=2;s=Folder')
-    ->referenceType('Organizes')   // direct children
-    ->nodeClass('Variable')        // only variables
-    ->execute();
+use PhpOpcua\Client\Types\BrowseDirection;
+use PhpOpcua\Client\Types\NodeClass;
+
+$variables = $this->client->browse(
+    'ns=2;s=Folder',
+    BrowseDirection::Forward,
+    true,                              // includeSubtypes
+    NodeClass::Variable->value,        // only variables
+);
 ```
 <!-- @endcode-block -->
 
@@ -171,18 +200,19 @@ A UI need: show the operator which tags are writable.
 <!-- @code-block language="php" label="writable filter" -->
 ```php
 use PhpOpcua\Client\Types\AttributeId;
+use PhpOpcua\Client\Types\BrowseDirection;
+use PhpOpcua\Client\Types\NodeClass;
 
-$variables = $this->client->browseBuilder()
-    ->from('ns=2;s=Folder')
-    ->nodeClass('Variable')
-    ->execute();
+$variables = $this->client->browse(
+    'ns=2;s=Folder',
+    BrowseDirection::Forward,
+    true,
+    NodeClass::Variable->value,
+);
 
 $writable = [];
 foreach ($variables as $node) {
-    $access = $this->client->readBuilder()
-        ->node($node->nodeId)
-        ->attribute(AttributeId::AccessLevel)
-        ->execute();
+    $access = $this->client->read($node->nodeId, AttributeId::AccessLevel);
 
     if (($access->getValue() & 0b10) !== 0) {   // CurrentWrite bit
         $writable[] = $node;
@@ -209,10 +239,12 @@ Walk upward from a node to its parents — useful for breadcrumbs:
 
 <!-- @code-block language="php" label="inverse browse" -->
 ```php
-$parents = $this->client->browseBuilder()
-    ->from('ns=2;s=Speed')
-    ->direction('Inverse')
-    ->execute();
+use PhpOpcua\Client\Types\BrowseDirection;
+
+$parents = $this->client->browse(
+    'ns=2;s=Speed',
+    BrowseDirection::Inverse,
+);
 ```
 <!-- @endcode-block -->
 
@@ -222,10 +254,22 @@ Server-side resolution of a browse path string to a NodeId:
 
 <!-- @code-block language="php" label="translate" -->
 ```php
-$nodeId = $this->client->translateBrowsePath('ns=2;s=Folder', '/Subfolder/Speed');
-// → 'ns=2;s=Folder.Subfolder.Speed'
+$results = $this->client->translateBrowsePaths([
+    [
+        'startingNode' => 'ns=2;s=Folder',
+        'relativePath' => '/Subfolder/Speed',
+    ],
+]);
+
+// $results is an array of BrowsePathResult — each carries
+// $statusCode and $targets (TargetId[]).
+$nodeId = (string) $results[0]->targets[0]->targetId;
 ```
 <!-- @endcode-block -->
+
+The method is `translateBrowsePaths` (plural, array argument).
+Passing `null` returns a `BrowsePathsBuilder` for ergonomic
+construction.
 
 ## Performance
 

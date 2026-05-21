@@ -197,14 +197,18 @@ final class FleetReader
 ```
 <!-- @endcode-block -->
 
-Per-tenant pin:
+Per-tenant pin (via the `opcua-cli` companion, or your own
+`app:trust:add` command that wraps `FileTrustStore`):
 
 <!-- @code-block language="bash" label="terminal" -->
 ```bash
-php bin/console opcua:trust:add opc.tcp://acme-plc.factory.local:4840 \
+vendor/bin/opcua trust:add opc.tcp://acme-plc.factory.local:4840 \
     --store=/var/lib/opcua/tenants/acme/trust
 ```
 <!-- @endcode-block -->
+
+The bundle itself does not ship an `opcua:trust:*` Symfony
+command — trust-store management is a separate tool.
 
 Permissions:
 
@@ -221,8 +225,10 @@ A compromised tenant trust store doesn't affect others.
 
 ## Tenant-aware listeners
 
-The event arrives without tenant context — resolve from the
-connection name:
+The event arrives carrying the live `$event->client`
+(`OpcUaClientInterface`) instance — not a connection name.
+Resolve the tenant by comparing client identities against the
+manager's named connections:
 
 <!-- @code-block language="php" label="tenant-aware listener" -->
 ```php
@@ -231,27 +237,34 @@ namespace App\EventListener;
 use App\Entity\Tenant;
 use App\Repository\TenantRepository;
 use Doctrine\ORM\EntityManagerInterface;
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
+use PhpOpcua\Client\OpcUaClientInterface;
+use PhpOpcua\SymfonyOpcua\OpcuaManager;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 final class StoreTenantReading
 {
+    /** Cached lookup: client instance hash → tenant slug. */
+    private array $clientMap = [];
+
     public function __construct(
+        private OpcuaManager $opcua,
         private TenantRepository $tenants,
         private EntityManagerInterface $em,
+        private array $tenantConnections,   // ['acme' => 'tenant:acme', ...]
     ) {}
 
     #[AsEventListener]
     public function __invoke(DataChangeReceived $event): void
     {
-        $tenant = $this->tenantFromConnection($event->connection);
+        $tenant = $this->tenantFromClient($event->client);
         if ($tenant === null) {
             return;
         }
 
         $reading = (new \App\Entity\PlcReading())
             ->setTenant($tenant)
-            ->setNodeId($event->nodeId)
+            ->setClientHandle($event->clientHandle)
             ->setValue($event->dataValue->getValue())
             ->setStatusCode($event->dataValue->statusCode)
             ->setSourceAt($event->dataValue->sourceTimestamp);
@@ -260,14 +273,20 @@ final class StoreTenantReading
         $this->em->flush();
     }
 
-    private function tenantFromConnection(string $connection): ?Tenant
+    private function tenantFromClient(OpcUaClientInterface $client): ?Tenant
     {
-        if (preg_match('/^plc-tenant-(.+)$/', $connection, $m)) {
-            return $this->tenants->findOneBy(['slug' => $m[1]]);
+        $key = spl_object_hash($client);
+        if (isset($this->clientMap[$key])) {
+            return $this->tenants->findOneBy(['slug' => $this->clientMap[$key]]);
         }
-        if (preg_match('/^tenant:(.+)$/', $connection, $m)) {
-            return $this->tenants->findOneBy(['slug' => $m[1]]);
+
+        foreach ($this->tenantConnections as $slug => $connectionName) {
+            if ($this->opcua->connection($connectionName) === $client) {
+                $this->clientMap[$key] = $slug;
+                return $this->tenants->findOneBy(['slug' => $slug]);
+            }
         }
+
         return null;
     }
 }
@@ -402,15 +421,11 @@ final class OnboardTenantCommand extends Command
         // 2. Generate client cert
         $this->generateClientCert("$base/cert.pem", "$base/cert.key", $slug);
 
-        // 3. Pin server cert
-        $this->getApplication()->find('opcua:trust:add')->run(
-            new ArrayInput([
-                'endpoint' => $input->getArgument('endpoint'),
-                '--store'  => "$base/trust",
-                '--force'  => true,
-            ]),
-            $output,
-        );
+        // 3. Pin server cert via the programmatic trust-store API
+        $trustStore = new \PhpOpcua\Client\TrustStore\FileTrustStore("$base/trust");
+        // Fetch the server cert (e.g. with a `None`-secured discovery
+        // probe) and call $trustStore->trust($der); — see the
+        // opcua-client trust-store docs for the discovery snippet.
 
         // 4. Persist config to DB ...
         $output->writeln("Tenant $slug onboarded");

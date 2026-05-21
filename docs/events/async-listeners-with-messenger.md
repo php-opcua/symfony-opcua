@@ -56,8 +56,7 @@ namespace App\Message;
 final readonly class StoreReading
 {
     public function __construct(
-        public string $connection,
-        public string $nodeId,
+        public int $clientHandle,
         public mixed $value,
         public int $statusCode,
         public ?\DateTimeImmutable $at,
@@ -67,7 +66,9 @@ final readonly class StoreReading
 <!-- @endcode-block -->
 
 Use `readonly` and primitive types. Messages are serialised — no
-entity references (use IDs instead).
+entity references (use IDs instead). `DataChangeReceived` only
+carries `$clientHandle` (the integer you assigned at item
+creation); resolve back to a logical `nodeId` in the handler.
 
 ## The listener
 
@@ -76,7 +77,7 @@ entity references (use IDs instead).
 namespace App\EventListener;
 
 use App\Message\StoreReading;
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -88,11 +89,10 @@ final class DispatchReading
     public function __invoke(DataChangeReceived $event): void
     {
         $this->bus->dispatch(new StoreReading(
-            connection: $event->connection,
-            nodeId:     $event->nodeId,
-            value:      $event->dataValue->getValue(),
-            statusCode: $event->dataValue->statusCode,
-            at:         $event->dataValue->sourceTimestamp,
+            clientHandle: $event->clientHandle,
+            value:        $event->dataValue->getValue(),
+            statusCode:   $event->dataValue->statusCode,
+            at:           $event->dataValue->sourceTimestamp,
         ));
     }
 }
@@ -107,21 +107,24 @@ namespace App\MessageHandler;
 
 use App\Entity\PlcReading;
 use App\Message\StoreReading;
+use App\Service\HandleToNodeMap;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 #[AsMessageHandler]
 final class StoreReadingHandler
 {
-    public function __construct(private EntityManagerInterface $em) {}
+    public function __construct(
+        private EntityManagerInterface $em,
+        private HandleToNodeMap $map,
+    ) {}
 
     public function __invoke(StoreReading $msg): void
     {
         if ($msg->statusCode !== 0) return;
 
         $reading = (new PlcReading())
-            ->setConnection($msg->connection)
-            ->setNodeId($msg->nodeId)
+            ->setNodeId($this->map->resolve($msg->clientHandle))
             ->setValue($msg->value)
             ->setSourceAt($msg->at);
 
@@ -356,18 +359,21 @@ even if the threshold isn't hit. See
 If a handler can be retried, it must be idempotent. Use natural
 keys for upserts:
 
-<!-- @code-block language="php" label="upsert" -->
+<!-- @code-block language="php" label="upsert (PostgreSQL dialect)" -->
 ```php
 $em->getConnection()->executeStatement(
     "INSERT INTO plc_readings (node_id, source_at, value)
      VALUES (:n, :a, :v)
      ON CONFLICT (node_id, source_at) DO UPDATE SET value = EXCLUDED.value",
-    ['n' => $msg->nodeId, 'a' => $msg->at, 'v' => $msg->value],
+    ['n' => $this->map->resolve($msg->clientHandle), 'a' => $msg->at, 'v' => $msg->value],
 );
 ```
 <!-- @endcode-block -->
 
-`source_at` is naturally unique per node.
+`source_at` is naturally unique per node. The `ON CONFLICT` clause
+above is PostgreSQL syntax; for MySQL use
+`ON DUPLICATE KEY UPDATE`, for SQLite use `ON CONFLICT (…)
+DO UPDATE`.
 
 ## Monitoring
 

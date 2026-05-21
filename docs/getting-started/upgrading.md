@@ -46,10 +46,14 @@ usually suffices.
 
 ## Symfony version matrix
 
-| Bundle version   | Symfony support                                |
+| Bundle version   | Symfony support (per `composer.json`)          |
 | ---------------- | ---------------------------------------------- |
-| `^4.1`            | 6.4 LTS, 7.x                                   |
-| `^4.2`, `^4.3`    | 6.4 LTS, 7.x, 8.x                              |
+| `^4.1`, `^4.2`    | 6.4 LTS, 7.x                                   |
+| `^4.3` (current)  | **7.3+ or 8.x** (`^7.3\|^8.0`)                  |
+
+Note: `^4.3` raised the Symfony floor — Symfony 6.4 LTS is **not**
+supported on the current release. Stay on `^4.2` if you need 6.4
+LTS compatibility.
 
 PHP 8.2 is the minimum across the entire 4.x line. PHP 8.3 / 8.4
 work transparently.
@@ -151,7 +155,7 @@ keep running the pre-upgrade code until the next deploy.
 The bundle's CI matrix runs against:
 
 - PHP 8.2, 8.3, 8.4, 8.5 (release candidates)
-- Symfony 6.4 LTS, 7.0, 7.x current, 8.x current
+- Symfony 7.3, 7.x current, 8.x current
 - Ubuntu, macOS, Windows
 
 A version combination outside this matrix may work but isn't

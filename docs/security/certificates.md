@@ -281,7 +281,7 @@ The SAN should contain `URI:urn:...` for OPC UA.
 
 | Symptom                              | Cause                                          |
 | ------------------------------------ | ---------------------------------------------- |
-| `CertificateException — untrusted`    | Server doesn't have this cert in its trust list |
+| `UntrustedCertificateException`         | Server doesn't have this cert in its trust list |
 | `Bad_CertificateInvalid`              | Structure problem (missing extensions, bad URI) |
 | `Bad_CertificateUriInvalid`           | `ApplicationUri` doesn't match SAN URI         |
 | `Bad_CertificateUseNotAllowed`        | Missing `keyUsage` or `extendedKeyUsage`        |

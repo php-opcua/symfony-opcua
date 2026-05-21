@@ -29,9 +29,9 @@ already use:
 - **`php bin/console opcua:session`** — Symfony Console command
   for the session-manager daemon.
 
-The package targets **Symfony 6.4 LTS, 7.x, and the upcoming
-8.x**. Everything autowires by default; nothing requires manual
-service definitions.
+The package targets **Symfony 7.3+ and 8.x** (the
+`composer.json` constraint is `^7.3|^8.0`). Everything autowires
+by default; nothing requires manual service definitions.
 
 ## What this looks like in a controller
 
@@ -95,9 +95,9 @@ look up nodes by id:
 | Read value    | `Read`                  | `$client->read('ns=2;s=Speed')` |
 | Write value   | `Write`                 | `$client->write('ns=2;s=Setpoint', 75.0)` |
 | Browse        | `Browse`                | `$client->browse('ns=0;i=85')` |
-| Invoke method | `Call`                  | `$client->callMethod($obj, $method, $args)` |
-| Subscribe    | `CreateSubscription` + `CreateMonitoredItems` | `$client->subscribe(...)` |
-| History       | `HistoryRead`           | `$client->historyBuilder()->...` |
+| Invoke method | `Call`                  | `$client->call($obj, $method, $args)` |
+| Subscribe    | `CreateSubscription` + `CreateMonitoredItems` | `$client->createSubscription(...)` + `createMonitoredItems(...)` |
+| History       | `HistoryRead`           | `$client->historyReadRaw(...)` |
 
 The full surface — including `addNodes` / `deleteNodes` — is
 covered under [Operations](./operations/reading.md).

@@ -18,7 +18,7 @@ next: { label: 'Quick start',  href: './quick-start.md' }
 | Dependency        | Minimum                                                    |
 | ----------------- | ---------------------------------------------------------- |
 | PHP               | 8.2                                                        |
-| Symfony framework | 6.4 LTS, 7.x, or 8.x                                       |
+| Symfony framework | 7.3+ or 8.x (`composer.json` requires `^7.3\|^8.0`)         |
 | Extensions        | `ext-openssl`, `ext-sockets`                                |
 | Optional          | `monolog-bundle` (auto-channel routing), `symfony/cache`   |
 
@@ -106,15 +106,18 @@ Expected output (excerpt):
 <!-- @code-block language="text" label="output" -->
 ```text
 PhpOpcua\Client\OpcUaClientInterface
-    PhpOpcua\Client\OpcUaClientInterface (opcua)
+    (PhpOpcua\Client\OpcUaClientInterface)
 
 PhpOpcua\SymfonyOpcua\OpcuaManager
     PhpOpcua\SymfonyOpcua\OpcuaManager (opcua)
 ```
 <!-- @endcode-block -->
 
-Both services are autowired. Inject either into any service or
-controller and the container resolves them.
+The `opcua` short-alias is registered only for `OpcuaManager`
+(see `loadExtension()` in `PhpOpcuaSymfonyOpcuaBundle`). For
+`OpcUaClientInterface`, the public factory uses the FQN as the
+service id. Both services are autowired — inject either into any
+service or controller and the container resolves them.
 
 ## Verify the config
 

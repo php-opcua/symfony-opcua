@@ -22,20 +22,56 @@ two ways of consuming the stream.
 | Aspect                          | Direct mode                              | Managed mode (with auto-publish)               |
 | ------------------------------- | ----------------------------------------- | ---------------------------------------------- |
 | Who runs the publish loop?      | Your PHP process                          | The daemon                                      |
-| Where do callbacks fire?        | PHP process                               | PSR-14 → Symfony EventDispatcher                |
+| Where do notifications surface? | PSR-14 → Symfony EventDispatcher          | PSR-14 → Symfony EventDispatcher                |
 | Best for                        | Console / Messenger long-runners          | Real-time UIs, broadcasting, declarative subs   |
 | Survives FPM request boundary?  | No                                        | Yes — daemon holds the subscription             |
 | Setup complexity                | Low                                       | Medium (daemon + Supervisor + dispatcher wire)  |
 
+## The real subscription API
+
+`opcua-client` exposes three primary methods on
+`OpcUaClientInterface`:
+
+```php
+createSubscription(
+    float $publishingInterval = 500.0,
+    int $lifetimeCount = 1200,
+    int $maxKeepAliveCount = 10,
+    int $maxNotificationsPerPublish = 0,
+    bool $publishingEnabled = true,
+    int $priority = 0,
+): SubscriptionResult;
+
+createMonitoredItems(
+    int $subscriptionId,
+    ?array $items = null,
+): array|MonitoredItemsBuilder;
+
+createEventMonitoredItem(
+    int $subscriptionId,
+    NodeId|string $nodeId,
+    array $selectFields,
+    int $clientHandle,
+): MonitoredItemCreateResult;
+```
+
+To actually drain the publish queue, you call `publish()` in a
+loop (direct mode), or you let the daemon's auto-publish loop do
+it for you (managed mode).
+
+> There is **no fluent `subscribe(publishingInterval, onData,
+> onEvent)`**, no `$sub->monitor()`, `$sub->monitorEvents()`,
+> `$sub->run()` — these names appeared in earlier drafts and were
+> never part of the real surface.
+
 ## Direct mode subscription
 
-A Symfony console command that runs a subscription loop:
+A Symfony console command that runs a publish loop:
 
 <!-- @code-block language="php" label="src/Command/WatchSpeedCommand.php" -->
 ```php
 namespace App\Command;
 
-use PhpOpcua\Client\Types\DataValue;
 use PhpOpcua\SymfonyOpcua\OpcuaManager;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -54,17 +90,22 @@ final class WatchSpeedCommand extends Command
     {
         $client = $this->opcua->connect();
 
-        $sub = $client->subscribe(
-            publishingInterval: 500,
-            onData: function (string $nodeId, DataValue $dv) use ($output) {
-                $output->writeln("$nodeId = {$dv->getValue()}");
-            },
+        $sub = $client->createSubscription(publishingInterval: 500.0);
+
+        $client->createMonitoredItems(
+            $sub->subscriptionId,
+            [
+                ['nodeId' => 'ns=2;s=Speed', 'clientHandle' => 1],
+            ],
         );
 
-        $sub->monitor('ns=2;s=Speed');
-
-        $sub->run();    // blocks until Ctrl+C
-        return Command::SUCCESS;
+        // Drain the publish queue — dispatches DataChangeReceived
+        // on the bundle's EventDispatcher for each notification.
+        while (true) {
+            $client->publish();   // blocks for one publish cycle
+            // Listeners receive PhpOpcua\Client\Event\DataChangeReceived.
+            // Ctrl+C / SIGTERM signals are honoured between cycles.
+        }
     }
 }
 ```
@@ -72,10 +113,13 @@ final class WatchSpeedCommand extends Command
 
 Run under Supervisor in production — see
 [Session manager · Production supervisor](../session-manager/production-supervisor.md).
+A `pcntl_signal` setup is recommended so SIGTERM exits cleanly.
 
 ## Managed-mode subscription
 
-The daemon holds the subscription; Symfony reacts to events.
+The daemon holds the subscription; Symfony reacts to events. The
+**same imperative API** works — the daemon proxies the calls and
+runs the publish loop on your behalf.
 
 ### Subscribe from any service
 
@@ -87,10 +131,16 @@ final class StartMonitoringService
 
     public function start(): void
     {
-        $sub = $this->opcua->connect()->subscribe(publishingInterval: 500);
+        $client = $this->opcua->connect();
+        $sub = $client->createSubscription(publishingInterval: 500.0);
 
-        $sub->monitor('ns=2;s=Speed');
-        $sub->monitor('ns=2;s=Temperature');
+        $client->createMonitoredItems(
+            $sub->subscriptionId,
+            [
+                ['nodeId' => 'ns=2;s=Speed',       'clientHandle' => 1],
+                ['nodeId' => 'ns=2;s=Temperature', 'clientHandle' => 2],
+            ],
+        );
 
         // Done — the daemon keeps the subscription alive
     }
@@ -128,20 +178,22 @@ namespace App\EventListener;
 
 use App\Entity\PlcReading;
 use Doctrine\ORM\EntityManagerInterface;
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 final class StoreSpeed
 {
+    private const SPEED_HANDLE = 1;
+
     public function __construct(private EntityManagerInterface $em) {}
 
     #[AsEventListener]
     public function __invoke(DataChangeReceived $event): void
     {
-        if ($event->nodeId !== 'ns=2;s=Speed') return;
+        if ($event->clientHandle !== self::SPEED_HANDLE) return;
 
         $reading = (new PlcReading())
-            ->setNodeId($event->nodeId)
+            ->setNodeId('ns=2;s=Speed')
             ->setValue($event->dataValue->getValue())
             ->setStatusCode($event->dataValue->statusCode)
             ->setSourceAt($event->dataValue->sourceTimestamp);
@@ -153,58 +205,65 @@ final class StoreSpeed
 ```
 <!-- @endcode-block -->
 
+`DataChangeReceived` carries `$clientHandle` — not `$nodeId`.
+Maintain your handle→node mapping in application code (a const,
+a service, or a YAML-loaded `clientHandle` from `subscriptions:`).
 See [Events · Data events](../events/data-events.md).
 
 ## Subscription parameters
 
-<!-- @code-block language="php" label="parameters" -->
 ```php
-$sub = $client->subscribe(
-    publishingInterval: 500,         // ms — server publish rate
-    lifetimeCount: 60,               // publishes before tear-down
-    keepAliveCount: 10,              // keep-alives without data
-    maxNotificationsPerPublish: 100, // batch cap
-    priority: 0,                     // client-side priority
+$sub = $client->createSubscription(
+    publishingInterval: 500.0,             // ms — server publish rate (float)
+    lifetimeCount: 1200,                   // publishes before tear-down
+    maxKeepAliveCount: 10,                 // keep-alives without data
+    maxNotificationsPerPublish: 0,         // 0 = no cap
+    publishingEnabled: true,               // start enabled
+    priority: 0,                           // client-side priority
 );
 ```
-<!-- @endcode-block -->
 
 For most cases, defaults are fine.
 
-## Monitoring parameters
+## Monitored-item parameters
 
-<!-- @code-block language="php" label="monitor params" -->
+When calling `createMonitoredItems()` with an array, each entry
+accepts the full `MonitoredItemCreateRequest` shape (e.g.
+`samplingInterval`, `queueSize`, `discardOldest`, plus an
+`monitoringFilter` for deadband). For ergonomic construction, call
+`createMonitoredItems(null)` to obtain a builder:
+
 ```php
-$sub->monitor('ns=2;s=Speed', [
-    'samplingInterval'   => 250,   // ms
-    'queueSize'          => 10,
-    'discardOldest'      => true,
-    'deadband'           => 0.5,   // suppress changes < 0.5
-]);
+$client->createMonitoredItems(null)
+    ->subscription($sub->subscriptionId)
+    ->node('ns=2;s=Speed')->clientHandle(1)->samplingInterval(250.0)->queueSize(10)
+    ->execute();
 ```
-<!-- @endcode-block -->
 
-For noisy high-frequency tags, a `deadband` matched to the
-engineering tolerance stops the wire from carrying noise.
+For noisy high-frequency tags, configure a deadband filter
+(absolute or percent of EU range) so the server suppresses
+sub-tolerance fluctuations on the wire.
 
 ## Event subscriptions
 
 OPC UA event subscriptions track alarms / events rather than
 value changes:
 
-<!-- @code-block language="php" label="event subscription" -->
 ```php
-$sub = $client->subscribe(publishingInterval: 1000);
+$sub = $client->createSubscription(publishingInterval: 1000.0);
 
-$sub->monitorEvents('ns=0;i=2253', [    // Server node
-    'fields' => ['EventId', 'Time', 'Severity', 'Message'],
-    'filter' => 'Severity > 500',
-]);
+$client->createEventMonitoredItem(
+    $sub->subscriptionId,
+    'ns=0;i=2253',                       // Server node
+    ['EventId', 'Time', 'Severity', 'Message'],
+    clientHandle: 100,
+);
 ```
-<!-- @endcode-block -->
 
-In managed mode these arrive as `EventNotificationReceived` —
-see [Events · Alarm events](../events/alarm-events.md).
+In managed mode these arrive as
+`PhpOpcua\Client\Event\EventNotificationReceived` (and the
+alarm-derived events) — see
+[Events · Alarm events](../events/alarm-events.md).
 
 ## Lifecycle — managed mode
 
@@ -216,13 +275,16 @@ The subscription survives:
 
 It does **not** survive daemon restart. Recovery pattern: a
 `ExecStartPost` hook on the daemon's systemd unit that re-runs
-a "resubscribe" Symfony command. See
+a "resubscribe" Symfony command, or — preferred — use the
+declarative `auto_connect: true` + `subscriptions:` config so the
+daemon re-creates them on startup. See
 [Session manager · Auto-publish](../session-manager/auto-publish.md).
 
 ## Lifecycle — direct mode
 
-A direct-mode subscription dies with the PHP process. `$sub->run()`
-is the only thing keeping the OPC UA session alive.
+A direct-mode subscription dies with the PHP process. The
+`while (true) { $client->publish(); }` loop is the only thing
+keeping the OPC UA session alive.
 
 Pattern: a Supervisor-managed Symfony command per subscription
 target.

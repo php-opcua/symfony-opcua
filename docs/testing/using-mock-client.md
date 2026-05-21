@@ -91,31 +91,44 @@ $client->onWrite('ns=2;s=Setpoint', fn() => false);   // raises ServiceException
 
 ## Subscriptions
 
-<!-- @code-block language="php" label="subscription mock" -->
+`MockClient` does **not** expose a fluent `subscribe()` / `monitor()`
+surface — those methods don't exist on `OpcUaClientInterface`.
+Drive subscription-style tests by directly dispatching the real
+event classes onto the EventDispatcher under test:
+
+<!-- @code-block language="php" label="dispatching events under test" -->
 ```php
+use PhpOpcua\Client\Event\DataChangeReceived;
+use PhpOpcua\Client\Testing\MockClient;
+use PhpOpcua\Client\Types\DataValue;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+
 $client = MockClient::create();
+$dispatcher = new EventDispatcher();
+// Register your application listener(s) on $dispatcher here.
 
-$sub = $client->subscribe(
-    publishingInterval: 500,
-    onData: function (string $node, DataValue $dv) {
-        // Test assertion lives here
-    },
+$event = new DataChangeReceived(
+    client:          $client,
+    subscriptionId:  1,
+    sequenceNumber:  1,
+    clientHandle:    7,
+    dataValue:       DataValue::ofDouble(75.0),
 );
-
-$sub->monitor('ns=2;s=Speed');
-
-// Trigger a value change synchronously
-$client->fireDataChange('ns=2;s=Speed', DataValue::ofDouble(75.0));
+$dispatcher->dispatch($event);
 ```
 <!-- @endcode-block -->
 
 ## Recorded calls
 
+`MockClient` exposes a call recorder (`getCalls`, `getCallsFor`,
+`callCount`, `resetCalls`) rather than per-operation
+`getRecordedReads()` / `getRecordedWrites()` helpers:
+
 <!-- @code-block language="php" label="recording" -->
 ```php
-$client->getRecordedReads();      // array of NodeIds read
-$client->getRecordedWrites();     // [['node' => ..., 'value' => ...], ...]
-$client->getRecordedCalls();      // method calls
+$client->callCount('read');             // int
+$client->getCallsFor('write');          // each call's args
+$client->resetCalls();                  // start fresh
 ```
 <!-- @endcode-block -->
 
@@ -125,14 +138,19 @@ In a test:
 ```php
 it('reads speed before writing setpoint', function () {
     $client = MockClient::create()
-        ->onRead('ns=2;s=Speed', fn() => DataValue::ofDouble(70.0))
-        ->onWrite('ns=2;s=Setpoint', fn() => true);
+        ->onRead(function (string|\PhpOpcua\Client\Types\NodeId $nodeId) {
+            if ((string) $nodeId === 'ns=2;s=Speed') {
+                return DataValue::ofDouble(70.0);
+            }
+        })
+        ->onWrite(fn() => 0);
 
     (new \App\Service\RecipeService($client))->bumpSetpoint();
 
-    expect($client->getRecordedReads())->toContain('ns=2;s=Speed');
-    expect($client->getRecordedWrites())->toHaveCount(1);
-    expect($client->getRecordedWrites()[0]['node'])->toBe('ns=2;s=Setpoint');
+    expect($client->callCount('read'))->toBe(1);
+    expect($client->callCount('write'))->toBe(1);
+    $writeArgs = $client->getCallsFor('write')[0];
+    expect((string) $writeArgs[0])->toBe('ns=2;s=Setpoint');
 });
 ```
 <!-- @endcode-block -->

@@ -140,7 +140,7 @@ final class OpcuaExtension extends AbstractExtension
 
     public function statusName(int $statusCode): string
     {
-        return \PhpOpcua\Client\Types\StatusCode::name($statusCode);
+        return \PhpOpcua\Client\Types\StatusCode::getName($statusCode);
     }
 }
 ```

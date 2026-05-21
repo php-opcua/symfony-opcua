@@ -157,7 +157,7 @@ public function testWriteCallsServer(): void
     $mock->shouldReceive('write')
         ->once()
         ->with('ns=2;s=Setpoint', 75.0)
-        ->andReturn(true);
+        ->andReturn(0);   // OPC UA Good status
 
     static::getContainer()->set(OpcUaClientInterface::class, $mock);
 
@@ -242,7 +242,7 @@ Test that the bundle dispatched an event:
 
 <!-- @code-block language="php" label="event spy" -->
 ```php
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 $dispatcher = static::getContainer()->get('event_dispatcher');
@@ -254,7 +254,7 @@ $dispatcher->addListener(DataChangeReceived::class, function (DataChangeReceived
 
 // trigger code path that should emit
 $this->assertCount(1, $received);
-$this->assertSame('ns=2;s=Speed', $received[0]->nodeId);
+$this->assertSame(1, $received[0]->clientHandle);   // event has clientHandle, not nodeId
 ```
 <!-- @endcode-block -->
 

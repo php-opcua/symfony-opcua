@@ -168,10 +168,10 @@ public function __invoke(DataChangeReceived $event): void
     $this->hub->publish(new Update(
         topics: ['/plc/all'],
         data: json_encode([
-            'node_id' => $event->nodeId,
-            'value'   => $event->dataValue->getValue(),
-            'good'    => $event->dataValue->statusCode === 0,
-            'at'      => $event->dataValue->sourceTimestamp?->format('c'),
+            'handle' => $event->clientHandle,
+            'value'  => $event->dataValue->getValue(),
+            'good'   => $event->dataValue->statusCode === 0,
+            'at'     => $event->dataValue->sourceTimestamp?->format('c'),
         ]),
     ));
 }
@@ -185,13 +185,15 @@ Alarm broadcaster:
 #[AsEventListener]
 public function __invoke(EventNotificationReceived $event): void
 {
+    $f = $event->eventFields;
+
     $this->hub->publish(new Update(
         topics: ['/plc/alarms'],
         data: json_encode([
-            'event_id' => $event->eventId,
-            'source'   => $event->sourceName,
-            'severity' => $event->severity,
-            'message'  => $event->message,
+            'event_id' => isset($f['EventId']) ? bin2hex((string) $f['EventId']) : null,
+            'source'   => $f['SourceName'] ?? null,
+            'severity' => $f['Severity']   ?? null,
+            'message'  => $f['Message']    ?? null,
         ]),
         private: true,
     ));

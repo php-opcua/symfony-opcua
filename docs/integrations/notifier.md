@@ -124,7 +124,7 @@ final class PlcAlarmNotification extends Notification implements
 namespace App\EventListener;
 
 use App\Notification\PlcAlarmNotification;
-use PhpOpcua\Client\Events\AlarmActivated;
+use PhpOpcua\Client\Event\AlarmActivated;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Notifier\NotifierInterface;
 use Symfony\Component\Notifier\Recipient\Recipient;
@@ -136,15 +136,15 @@ final class RouteAlarmToOps
     #[AsEventListener]
     public function __invoke(AlarmActivated $event): void
     {
-        if (($event->severity ?? 0) < 400) {
+        if ($event->severity < 400) {
             return;
         }
 
         $this->notifier->send(
             new PlcAlarmNotification(
-                source:   $event->sourceName ?? 'unknown',
-                severity: $event->severity ?? 0,
-                message:  $event->message ?? '',
+                source:   $event->sourceName,
+                severity: $event->severity,
+                message:  $event->message,
             ),
             new Recipient('ops@example.com', '+15551234567'),
         );
@@ -154,7 +154,9 @@ final class RouteAlarmToOps
 <!-- @endcode-block -->
 
 `Notifier::send()` consults the `channel_policy` and routes
-based on `importance`.
+based on `importance`. `AlarmActivated` carries
+`$sourceName` / `$severity` / `$message` directly — they are
+non-null public fields.
 
 ## Per-recipient routing
 
@@ -196,7 +198,7 @@ use App\Repository\OncallRosterRepository;
 #[AsEventListener]
 public function __invoke(AlarmActivated $event): void
 {
-    if (($event->severity ?? 0) < 800) return;
+    if ($event->severity < 800) return;
 
     $oncall = $this->oncallRepo->current();
     foreach ($oncall as $person) {
@@ -219,7 +221,7 @@ like `WHERE start_at <= NOW() AND end_at >= NOW()`.
 namespace App\EventListener;
 
 use App\Notification\PlcConnectionLostNotification;
-use PhpOpcua\Client\Events\ConnectionFailed;
+use PhpOpcua\Client\Event\ConnectionFailed;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Notifier\NotifierInterface;
 use Symfony\Component\Notifier\Recipient\Recipient;
@@ -236,8 +238,8 @@ final class NotifyConnectionLost
     #[AsEventListener]
     public function __invoke(ConnectionFailed $event): void
     {
-        // Throttle — one per connection per 10 minutes
-        $key = "conn-fail.{$event->connection}";
+        // Throttle — one per endpoint per 10 minutes
+        $key = 'conn-fail.' . sha1($event->endpointUrl);
         $blocked = $this->cache->get($key, function (ItemInterface $i) {
             $i->expiresAfter(600);
             return false;
@@ -251,7 +253,11 @@ final class NotifyConnectionLost
         });
 
         $this->notifier->send(
-            new PlcConnectionLostNotification($event->connection, $event->reason, $event->message),
+            new PlcConnectionLostNotification(
+                endpoint: $event->endpointUrl,
+                reason:   $event->exception::class,
+                message:  $event->exception->getMessage(),
+            ),
             new Recipient('ops@example.com', '+15551234567'),
         );
     }
@@ -264,29 +270,39 @@ per minute.
 
 ## All-clear notification
 
+There is no dedicated "reconnected" event in `opcua-client`. After
+a recovery attempt (`ClientReconnecting` fires when it starts),
+the next `ClientConnected` is the all-clear signal. Use it to
+clear a previously-set "lost" flag:
+
 <!-- @code-block language="php" label="reconnect notice" -->
 ```php
 namespace App\EventListener;
 
 use App\Notification\PlcReconnectedNotification;
-use PhpOpcua\Client\Events\Reconnected;
+use PhpOpcua\Client\Event\ClientConnected;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\Notifier\NotifierInterface;
+use Symfony\Component\Notifier\Recipient\Recipient;
 use Symfony\Contracts\Cache\CacheInterface;
 
 final class NotifyReconnected
 {
-    public function __construct(private $notifier, private CacheInterface $cache) {}
+    public function __construct(
+        private NotifierInterface $notifier,
+        private CacheInterface $cache,
+    ) {}
 
     #[AsEventListener]
-    public function __invoke(Reconnected $event): void
+    public function __invoke(ClientConnected $event): void
     {
-        $key = "conn-fail.{$event->connection}";
+        $key = 'conn-fail.' . sha1($event->endpointUrl);
         $hasOpenAlert = $this->cache->getItem($key)->isHit();
 
         if ($hasOpenAlert) {
             $this->cache->delete($key);
             $this->notifier->send(
-                new PlcReconnectedNotification($event->connection, $event->downSeconds),
+                new PlcReconnectedNotification($event->endpointUrl),
                 new Recipient('ops@example.com'),
             );
         }

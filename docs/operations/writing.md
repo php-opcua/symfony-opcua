@@ -41,11 +41,26 @@ final class SetpointService
 ```
 <!-- @endcode-block -->
 
-Returns `true` on success. Throws on failure:
+`write()` returns an **`int`** OPC UA status code (`0` is *Good*).
+The library does **not** raise on a non-Good return from the
+server — check the returned status. Transport-level failures do
+raise:
 
-- `ServiceException` — server rejected (`Bad_TypeMismatch`,
-  `Bad_NotWritable`, `Bad_AccessDenied`).
-- `ConnectionException` / `InactiveSessionException` — transport.
+- `ConnectionException` — TCP / handshake failure.
+- `ServiceException` — server returned `Bad_*` at the service
+  layer (e.g. `Bad_NodeIdInvalid`); the operation-level status
+  is still surfaced through the return value for per-node
+  reasons (e.g. `Bad_TypeMismatch`, `Bad_NotWritable`,
+  `Bad_UserAccessDenied`).
+
+```php
+$status = $this->client->write('ns=2;s=Setpoint', $rpm);
+if ($status !== 0) {
+    throw new \RuntimeException(
+        'Write failed: ' . \PhpOpcua\Client\Types\StatusCode::getName($status)
+    );
+}
+```
 
 ## Type detection
 
@@ -74,11 +89,20 @@ When the server rejects an auto-detected write with
 ```php
 use PhpOpcua\Client\Types\BuiltinType;
 
-$this->client->writeBuilder()
-    ->value('ns=2;s=Setpoint', 75.0, BuiltinType::Float)
+$this->client->write('ns=2;s=Setpoint', 75.0, BuiltinType::Float);
+
+// or through the multi-write builder:
+$this->client->writeMulti(null)
+    ->node('ns=2;s=Setpoint')->typed(75.0, BuiltinType::Float)
     ->execute();
 ```
 <!-- @endcode-block -->
+
+The single-shot `write()` accepts the optional third `BuiltinType`
+argument. On the `WriteMultiBuilder`, call `->node($id)` first
+then either `->value($v)` (auto-detect) or `->typed($v, $type)`
+(explicit) — the older "3-arg `value(node, value, type)`" pattern
+does not exist.
 
 Common overrides:
 
@@ -94,18 +118,18 @@ Common overrides:
 
 <!-- @code-block language="php" label="batch" -->
 ```php
-$this->client->writeBuilder()
-    ->value('ns=2;s=Setpoint',  75.0)
-    ->value('ns=2;s=Mode',      'Auto')
-    ->value('ns=2;s=Run',       true)
+$statuses = $this->client->writeMulti(null)
+    ->node('ns=2;s=Setpoint')->value(75.0)
+    ->node('ns=2;s=Mode')->value('Auto')
+    ->node('ns=2;s=Run')->value(true)
     ->execute();
 ```
 <!-- @endcode-block -->
 
-Returns per-write status. Non-atomic — successful writes within
-the batch stand even if others fail. For atomic semantics, call
-a method on the server side — see
-[Method calls](./method-calls.md).
+Returns an array of `int` per-write status codes (in the order of
+calls). Non-atomic — successful writes within the batch stand
+even if others fail. For atomic semantics, call a method on the
+server side — see [Method calls](./method-calls.md).
 
 ## Authorisation — Symfony Voter
 
@@ -310,26 +334,36 @@ $client->write('ns=2;s=RecipeIngredients', [1.5, 2.0, 3.2, 0.8]);
 
 // Explicit element type
 use PhpOpcua\Client\Types\BuiltinType;
-$client->writeBuilder()
-    ->value('ns=2;s=RecipeIngredients', [1.5, 2.0, 3.2, 0.8], BuiltinType::Float)
+$client->writeMulti(null)
+    ->node('ns=2;s=RecipeIngredients')->typed([1.5, 2.0, 3.2, 0.8], BuiltinType::Float)
     ->execute();
 ```
 <!-- @endcode-block -->
 
 ## Multi-dimensional arrays
 
-<!-- @code-block language="php" label="2D write" -->
-```php
-$matrix = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]];
+For multi-dimensional array writes, use the upstream
+`PhpOpcua\Client\Types\Variant` directly to specify
+`arrayDimensions`. The `WriteMultiBuilder` does not ship a
+`->dimensions([...])` setter; build a fully-typed `Variant` and
+hand it to `->typed()`:
 
-$client->writeBuilder()
-    ->value('ns=2;s=Matrix', $matrix, BuiltinType::Double)
-    ->dimensions([2, 3])
+```php
+use PhpOpcua\Client\Types\BuiltinType;
+use PhpOpcua\Client\Types\Variant;
+
+$matrix = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]];
+$flat = array_merge(...$matrix);
+
+$variant = new Variant($flat, BuiltinType::Double, arrayDimensions: [2, 3]);
+
+$client->writeMulti(null)
+    ->node('ns=2;s=Matrix')->typed($variant, BuiltinType::Double)
     ->execute();
 ```
-<!-- @endcode-block -->
 
-Row-major flattening is automatic.
+Row-major flattening is the caller's responsibility for
+multi-dimensional arrays.
 
 ## Error recovery
 

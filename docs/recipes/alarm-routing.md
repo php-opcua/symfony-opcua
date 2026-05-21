@@ -31,7 +31,7 @@ EventNotifier ──► PSR-14: EventNotificationReceived  EventDispatcher
 Operator UI ack
                                                        │
                                                        ▼
-                                                AlarmAckController → callMethod(Acknowledge)
+                                                AlarmAckController → $client->call(ConditionType, Acknowledge, [...])
                                                        │
                                                        ▼  (server emits)
                                                 EventNotificationReceived (isAcked=true)
@@ -57,8 +57,9 @@ class PlcAlarm
     #[ORM\Id, ORM\GeneratedValue, ORM\Column(type: 'bigint')]
     public ?int $id = null;
 
-    #[ORM\Column(type: 'string', length: 64)]
-    public string $connection;
+    /** The clientHandle of the event-monitored item this came from. */
+    #[ORM\Column(type: 'integer')]
+    public int $clientHandle;
 
     #[ORM\Column(type: 'string', length: 64, unique: true)]
     public string $eventId;
@@ -151,7 +152,7 @@ namespace App\EventListener;
 
 use App\Entity\PlcAlarm;
 use Doctrine\ORM\EntityManagerInterface;
-use PhpOpcua\Client\Events\EventNotificationReceived;
+use PhpOpcua\Client\Event\EventNotificationReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 final class PersistAlarm
@@ -161,18 +162,24 @@ final class PersistAlarm
     #[AsEventListener]
     public function __invoke(EventNotificationReceived $event): void
     {
-        $alarm = $this->em->getRepository(PlcAlarm::class)
-            ->findOneBy(['eventId' => $event->eventId]) ?? new PlcAlarm();
+        $f = $event->eventFields;
+        $eventId = isset($f['EventId']) ? bin2hex((string) $f['EventId']) : null;
 
-        $alarm->connection  = $event->connection;
-        $alarm->eventId     = $event->eventId;
-        $alarm->eventType   = $event->eventType;
-        $alarm->sourceName  = $event->sourceName;
-        $alarm->severity    = $event->severity;
-        $alarm->message     = $event->message;
-        $alarm->occurredAt  = $event->time;
-        $alarm->isActive    = $event->isActive ?? true;
-        $alarm->isAcked     = $event->isAcked  ?? false;
+        if ($eventId === null) return;
+
+        $alarm = $this->em->getRepository(PlcAlarm::class)
+            ->findOneBy(['eventId' => $eventId]) ?? new PlcAlarm();
+
+        $alarm->eventId      = $eventId;
+        $alarm->clientHandle = $event->clientHandle;
+        $alarm->eventType    = isset($f['EventType']) ? (string) $f['EventType'] : null;
+        $alarm->sourceName   = $f['SourceName']  ?? null;
+        $alarm->severity     = isset($f['Severity']) ? (int) $f['Severity'] : null;
+        $alarm->message      = isset($f['Message'])  ? (string) $f['Message'] : null;
+        $alarm->occurredAt   = $f['Time'] instanceof \DateTimeInterface
+            ? \DateTimeImmutable::createFromInterface($f['Time']) : null;
+        $alarm->isActive     = (bool) ($f['ActiveState/Id'] ?? true);
+        $alarm->isAcked      = (bool) ($f['AckedState/Id']  ?? false);
 
         $this->em->persist($alarm);
         $this->em->flush();
@@ -188,7 +195,7 @@ final class PersistAlarm
 namespace App\EventListener;
 
 use App\Notification\PlcAlarmNotification;
-use PhpOpcua\Client\Events\EventNotificationReceived;
+use PhpOpcua\Client\Event\EventNotificationReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Notifier\NotifierInterface;
 use Symfony\Component\Notifier\Recipient\Recipient;
@@ -200,15 +207,19 @@ final class RouteAlarm
     #[AsEventListener]
     public function __invoke(EventNotificationReceived $event): void
     {
-        if (!$event->isActive || ($event->severity ?? 0) < 400) {
+        $f = $event->eventFields;
+        $severity = isset($f['Severity']) ? (int) $f['Severity'] : 0;
+        $active   = (bool) ($f['ActiveState/Id'] ?? true);
+
+        if (!$active || $severity < 400) {
             return;
         }
 
         $this->notifier->send(
             new PlcAlarmNotification(
-                source:   $event->sourceName ?? 'unknown',
-                severity: $event->severity ?? 0,
-                message:  $event->message ?? '',
+                source:   $f['SourceName'] ?? 'unknown',
+                severity: $severity,
+                message:  (string) ($f['Message'] ?? ''),
             ),
             new Recipient('ops@example.com', '+15551234567'),
         );
@@ -218,7 +229,11 @@ final class RouteAlarm
 <!-- @endcode-block -->
 
 `PlcAlarmNotification` is the `Notification` class — see
-[Integrations · Notifier](../integrations/notifier.md).
+[Integrations · Notifier](../integrations/notifier.md). For a
+typed alternative, listen on the alarm-derived event
+`PhpOpcua\Client\Event\AlarmActivated` (which carries
+`$sourceName` / `$severity` / `$message` as non-null fields)
+when an alarm transitions to active.
 
 ### Broadcast
 
@@ -226,7 +241,7 @@ final class RouteAlarm
 ```php
 namespace App\EventListener;
 
-use PhpOpcua\Client\Events\EventNotificationReceived;
+use PhpOpcua\Client\Event\EventNotificationReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Mercure\HubInterface;
 use Symfony\Component\Mercure\Update;
@@ -238,15 +253,17 @@ final class BroadcastAlarm
     #[AsEventListener]
     public function __invoke(EventNotificationReceived $event): void
     {
+        $f = $event->eventFields;
+
         $this->hub->publish(new Update(
             topics: ['/plc/alarms'],
             data: json_encode([
-                'event_id'  => $event->eventId,
-                'source'    => $event->sourceName,
-                'severity'  => $event->severity,
-                'message'   => $event->message,
-                'is_active' => $event->isActive,
-                'is_acked'  => $event->isAcked,
+                'event_id'  => isset($f['EventId']) ? bin2hex((string) $f['EventId']) : null,
+                'source'    => $f['SourceName'] ?? null,
+                'severity'  => $f['Severity']   ?? null,
+                'message'   => $f['Message']    ?? null,
+                'is_active' => $f['ActiveState/Id'] ?? null,
+                'is_acked'  => $f['AckedState/Id']  ?? null,
             ]),
             private: true,
         ));
@@ -317,14 +334,17 @@ final class AlarmAcknowledgeService
 
     public function acknowledge(string $eventIdHex, string $comment): void
     {
-        [$status, ] = $this->client->callBuilder()
-            ->method('ns=0;i=2782', 'ns=0;i=9111')   // ConditionType, Acknowledge
-            ->input(hex2bin($eventIdHex), BuiltinType::ByteString)
-            ->input(['locale' => 'en', 'text' => $comment])
-            ->execute();
+        $result = $this->client->call(
+            'ns=0;i=2782',                                                    // ConditionType
+            'ns=0;i=9111',                                                    // Acknowledge
+            [
+                new \PhpOpcua\Client\Types\Variant(hex2bin($eventIdHex), BuiltinType::ByteString),
+                ['locale' => 'en', 'text' => $comment],                        // LocalizedText
+            ],
+        );
 
-        if ($status !== 0) {
-            throw new \RuntimeException(sprintf('Ack failed: 0x%X', $status));
+        if ($result->statusCode !== 0) {
+            throw new \RuntimeException(sprintf('Ack failed: 0x%X', $result->statusCode));
         }
     }
 }

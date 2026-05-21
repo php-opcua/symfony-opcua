@@ -67,16 +67,12 @@ Read the node's attributes:
 ```php
 use PhpOpcua\Client\Types\AttributeId;
 
-$access = $client->readBuilder()
-    ->node('ns=2;s=Setpoint')
-    ->attribute(AttributeId::AccessLevel)
-    ->execute()
+$access = $client
+    ->read('ns=2;s=Setpoint', AttributeId::AccessLevel)
     ->getValue();   // bit 1 must be set for write
 
-$dataType = $client->readBuilder()
-    ->node('ns=2;s=Setpoint')
-    ->attribute(AttributeId::DataType)
-    ->execute()
+$dataType = $client
+    ->read('ns=2;s=Setpoint', AttributeId::DataType)
     ->getValue();   // what type does the server expect?
 ```
 <!-- @endcode-block -->
@@ -119,7 +115,7 @@ subscriptions exist.
 
 <!-- @code-block language="bash" label="listener check" -->
 ```bash
-php bin/console debug:event-dispatcher "PhpOpcua\Client\Events\DataChangeReceived"
+php bin/console debug:event-dispatcher "PhpOpcua\Client\Event\DataChangeReceived"
 ```
 <!-- @endcode-block -->
 
@@ -127,7 +123,7 @@ Expected output:
 
 <!-- @code-block language="text" label="expected" -->
 ```text
-Listeners for "PhpOpcua\Client\Events\DataChangeReceived" event
+Listeners for "PhpOpcua\Client\Event\DataChangeReceived" event
 ========================================================================
 
  ------- -------------------------------- --------------------------
@@ -179,25 +175,26 @@ OPCUA_SESSION_MANAGER_ENABLED=false
 …with the bundle config pulling that env. See
 [Testing · PHPUnit and Pest setup](../testing/phpunit-and-pest-setup.md).
 
-## "InactiveSessionException after a while"
+## "ServiceException: Bad_SessionIdInvalid after a while"
 
-Server's `MaxSessionTimeout` fired. The bundle reopens on the
-next call. If **frequent** in managed mode:
+Server's `MaxSessionTimeout` fired. The bundle's client reopens
+on the next call. If **frequent** in managed mode:
 
-1. Daemon's `session_timeout` should be **less** than server's
-   `MaxSessionTimeout` (clean teardown before server times
-   out).
-2. Daemon's cleanup loop should run — check logs for periodic
+1. The daemon's `session_manager.timeout` (the bundle config
+   key — `session_manager.timeout`, not `session_timeout`)
+   should be **less** than the server's `MaxSessionTimeout`
+   (clean teardown before the server times out).
+2. The daemon's cleanup loop should run — check logs for periodic
    cleanup entries.
 
 ## "Cert handshake fails"
 
-| Error                                    | Likely cause                                          |
-| ---------------------------------------- | ----------------------------------------------------- |
-| `CertificateException — untrusted`        | Server cert not in trust store                         |
-| `CertificateException — expired`          | Server cert past `NotAfter`                            |
-| `CertificateException — hostname mismatch` | URL host doesn't match cert's SAN                     |
-| `PolicyException — unsupported`            | Server doesn't offer the requested policy             |
+| Error                                         | Likely cause                                          |
+| --------------------------------------------- | ----------------------------------------------------- |
+| `UntrustedCertificateException`               | Server cert not in trust store                         |
+| `SecurityException — expired`                  | Server cert past `NotAfter`                            |
+| `SecurityException — hostname mismatch`        | URL host doesn't match cert's SAN                     |
+| `HandshakeException` / `SecurityException`     | Server doesn't offer the requested policy             |
 
 Inspect server cert (against the bundle's cached fingerprint):
 
@@ -218,8 +215,8 @@ Sources:
 2. **Doctrine entity growth in event listeners.** Don't accumulate
    in static state; call `$em->clear()` periodically inside
    batched handlers.
-3. **Builder reuse.** Each `readBuilder()` call returns a fresh
-   instance — don't accumulate across iterations.
+3. **Builder reuse.** Each `readMulti(null)` call returns a fresh
+   builder instance — don't accumulate state across iterations.
 
 Bound workers with `--memory-limit=512`.
 

@@ -45,7 +45,7 @@ tiers.
 ## Pre-deploy checklist
 
 - [ ] OPC UA credentials in the Symfony secrets vault.
-- [ ] Server cert pinned in trust store (`opcua:trust:add`).
+- [ ] Server cert pinned in trust store (via `vendor/bin/opcua trust:add` or `app:trust:add`).
 - [ ] Client cert generated and registered server-side.
 - [ ] `.env.prod` (or external secrets) lists every `OPCUA_*` key.
 - [ ] systemd unit for the daemon in place.
@@ -83,7 +83,8 @@ php bin/console doctrine:migrations:migrate --no-interaction
 # 6. OPC UA setup
 sudo mkdir -p /var/lib/opcua/trust
 sudo chown www-data:www-data /var/lib/opcua/trust
-php bin/console opcua:trust:add opc.tcp://plc.factory.local:4840 \
+# Use the opcua-cli companion (or your app:trust:add command — see Security · Trust store)
+vendor/bin/opcua trust:add opc.tcp://plc.factory.local:4840 \
     --store=/var/lib/opcua/trust
 
 # 7. Services

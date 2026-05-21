@@ -82,20 +82,29 @@ Use URI-style topics for natural namespacing.
 ```php
 namespace App\EventListener;
 
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Mercure\HubInterface;
 use Symfony\Component\Mercure\Update;
 
 final class BroadcastTagUpdate
 {
+    /** @var array<int, string> handle → nodeId */
+    private const MAP = [
+        1 => 'ns=2;s=Speed',
+        2 => 'ns=2;s=Temperature',
+    ];
+
     public function __construct(private HubInterface $hub) {}
 
     #[AsEventListener]
     public function __invoke(DataChangeReceived $event): void
     {
+        $nodeId = self::MAP[$event->clientHandle] ?? null;
+        if ($nodeId === null) return;
+
         $payload = json_encode([
-            'node_id'   => $event->nodeId,
+            'node_id'   => $nodeId,
             'value'     => $event->dataValue->getValue(),
             'good'      => $event->dataValue->statusCode === 0,
             'source_at' => $event->dataValue->sourceTimestamp?->format('c'),
@@ -104,7 +113,7 @@ final class BroadcastTagUpdate
         $this->hub->publish(new Update(
             topics: [
                 '/plc/all',
-                '/plc/tag/' . $event->nodeId,
+                '/plc/tag/' . $nodeId,
             ],
             data: $payload,
         ));
@@ -188,7 +197,9 @@ In Twig — set the topic in the JWT's `subscribe` claim:
 <!-- @code-block language="text" label="private subscribe" -->
 ```text
 <script>
-const url = new URL("{{ mercure(['/plc/operator-only'], { subscribe: ['/plc/operator-only'] })|escape('js') }}");
+// The Mercure JWT — generated server-side by mercure_authorization()
+// in your controller — carries the subscribe claim for this topic.
+const url = new URL("{{ mercure(['/plc/operator-only'])|escape('js') }}");
 new EventSource(url, { withCredentials: true });
 </script>
 ```
@@ -206,7 +217,7 @@ need that. Throttle in the listener:
 ```php
 namespace App\EventListener;
 
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Mercure\HubInterface;
 use Symfony\Component\Mercure\Update;
@@ -223,7 +234,7 @@ final class BroadcastTagUpdate
     #[AsEventListener]
     public function __invoke(DataChangeReceived $event): void
     {
-        $throttleKey = 'mercure.throttle.' . hash('xxh3', $event->nodeId);
+        $throttleKey = 'mercure.throttle.handle.' . $event->clientHandle;
 
         $blocked = $this->cache->get($throttleKey, function (ItemInterface $i) {
             $i->expiresAfter(0.25);   // 250 ms
@@ -239,7 +250,7 @@ final class BroadcastTagUpdate
         });
 
         $this->hub->publish(new Update(
-            topics: ['/plc/tag/' . $event->nodeId, '/plc/all'],
+            topics: ['/plc/handle/' . $event->clientHandle, '/plc/all'],
             data: json_encode([/* ... */]),
         ));
     }
@@ -261,9 +272,9 @@ public function __invoke(DataChangeReceived $event): void
 {
     // Buffer in Redis
     $this->redis->rpush('mercure.batch', json_encode([
-        'node_id' => $event->nodeId,
-        'value'   => $event->dataValue->getValue(),
-        'at'      => $event->dataValue->sourceTimestamp?->format('c'),
+        'handle' => $event->clientHandle,
+        'value'  => $event->dataValue->getValue(),
+        'at'     => $event->dataValue->sourceTimestamp?->format('c'),
     ]));
 }
 

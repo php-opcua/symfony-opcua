@@ -102,14 +102,18 @@ final class WatchPlcCommand extends Command
     {
         $client = $this->opcua->connect();
 
-        $sub = $client->subscribe(
-            publishingInterval: 500,
-            onData: fn($node, $dv) => $output->writeln("$node = {$dv->getValue()}"),
-        );
-        $sub->monitor('ns=2;s=Speed');
+        $sub = $client->createSubscription(publishingInterval: 500.0);
 
-        // Block until Ctrl+C
-        $sub->run();
+        $client->createMonitoredItems(
+            $sub->subscriptionId,
+            [['nodeId' => 'ns=2;s=Speed', 'clientHandle' => 1]],
+        );
+
+        // In managed mode with auto_publish, the daemon drives the
+        // publish loop. In direct mode, drain locally:
+        while (true) {
+            $client->publish();
+        }
 
         return Command::SUCCESS;
     }
@@ -257,12 +261,16 @@ dispatched" lines.
 
 ## Interactive vs unattended
 
-The OPC UA bundle's `opcua:trust:add` command interactively
-asks for confirmation. For deploy scripts, use `--force`:
+The bundle itself ships only `opcua:session`. For trust pinning
+in deploy scripts use the `opcua-cli` companion package or your
+own programmatic command (see
+[Security · Trust store](../security/trust-store.md)). Symfony's
+global `--no-interaction` flag plus your command's own `--force`
+option is the standard non-interactive pattern:
 
 <!-- @code-block language="bash" label="non-interactive" -->
 ```bash
-php bin/console opcua:trust:add --force --no-interaction \
+vendor/bin/opcua trust:add --force --no-interaction \
     opc.tcp://plc.factory.local:4840
 ```
 <!-- @endcode-block -->

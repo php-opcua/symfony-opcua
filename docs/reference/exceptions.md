@@ -13,36 +13,65 @@ next: { label: 'Persistent tag history', href: '../recipes/persistent-tag-histor
 
 # Exceptions
 
+The bundle itself does not define exception classes — every
+exception raised through `OpcuaManager` or an injected
+`OpcUaClientInterface` originates in the upstream `opcua-client`
+package. The canonical hierarchy lives in
+[`opcua-client` · Exceptions](https://github.com/php-opcua/opcua-client/blob/master/docs/reference/exceptions.md).
+
+This page summarises the slice you most often catch in Symfony
+controllers, listeners, and Messenger handlers.
+
+## Real hierarchy (slice)
+
 All exceptions extend
 `PhpOpcua\Client\Exception\OpcUaException`, which extends
-`RuntimeException`. Catch the base for "any OPC UA problem",
-or the specific subclass for typed responses.
+`\RuntimeException`.
 
-## Hierarchy
-
-<!-- @code-block language="text" label="hierarchy" -->
 ```text
 \RuntimeException
 └── PhpOpcua\Client\Exception\OpcUaException
-    ├── ConnectionException         — TCP / socket level
-    ├── PolicyException              — security policy negotiation
-    ├── CertificateException         — cert validation
-    ├── AuthenticationException      — user-identity rejection
-    ├── ServiceException             — server returned Bad_*
-    │   └── ServiceUnsupportedException — Bad_ServiceUnsupported
-    ├── InactiveSessionException     — session timeout server-side
-    ├── EncodingException            — wire codec failure
-    └── ConfigurationException       — bad config at construction time
+    ├── ConnectionException             — TCP / socket level
+    ├── HandshakeException               — Hello / OpenSecureChannel rejection
+    ├── SecurityException                  — policy / mode / trust failures
+    │   ├── CertificateParseException        — malformed cert
+    │   └── UntrustedCertificateException     — cert rejected by trust policy
+    ├── ProtocolException                  — server returned a non-conforming frame
+    ├── MessageTypeException                  — wrong OPC UA message tag
+    ├── ServiceException                    — server returned Bad_*
+    │   └── ServiceUnsupportedException      — Bad_ServiceUnsupported
+    ├── SignatureVerificationException        — signature check failed
+    ├── EncodingException                    — wire codec failure
+    ├── ConfigurationException                — bad config at construction time
+    ├── OpenSslException                       — OpenSSL FFI failure
+    ├── WriteTypeMismatchException            — write value vs node type
+    ├── WriteTypeDetectionException           — auto-detect could not resolve type
+    ├── CacheCorruptedException                — metadata cache corruption
+    ├── InvalidNodeIdException                 — malformed NodeId string
+    ├── MissingModuleDependencyException        — required PHP extension missing
+    ├── ModuleConflictException                 — conflicting extension version
+    └── UnsupportedCurveException                — ECC curve not supported
 ```
-<!-- @endcode-block -->
+
+The classes commonly cited in older drafts —
+`PolicyException`, `CertificateException`,
+`AuthenticationException`, `InactiveSessionException` — **do not
+exist**. The closest real equivalents:
+
+| Older name                 | Real class                                |
+| -------------------------- | ----------------------------------------- |
+| `PolicyException`          | `SecurityException`                       |
+| `CertificateException`     | `UntrustedCertificateException` (a `SecurityException`) or `CertificateParseException` |
+| `AuthenticationException`  | `ServiceException` (server returns `Bad_UserAccessDenied` / `Bad_IdentityTokenRejected`) |
+| `InactiveSessionException` | `ServiceException` (server returns `Bad_SessionIdInvalid` / `Bad_SessionNotActivated`) — the client typically reopens on the next call |
+
+> The exception classes do **not** expose `endpoint`, `statusName`,
+> `fingerprint`, `reason` as public properties. The status code is
+> private; use the documented accessors instead (see below).
 
 ## ConnectionException
 
 TCP layer issues, server unreachable, broken socket.
-
-| Field      | Type       | Meaning                             |
-| ---------- | ---------- | ----------------------------------- |
-| `endpoint`  | `?string`  | URL that failed                     |
 
 **Causes:** server unreachable, firewall, TCP RST mid-flight.
 
@@ -50,10 +79,12 @@ TCP layer issues, server unreachable, broken socket.
 
 <!-- @code-block language="php" label="controller catch" -->
 ```php
+use PhpOpcua\Client\Exception\ConnectionException;
+
 try {
     $dv = $this->client->read('ns=2;s=Speed');
 } catch (ConnectionException $e) {
-    $this->logger->warning('PLC unreachable', ['endpoint' => $e->endpoint]);
+    $this->logger->warning('PLC unreachable', ['message' => $e->getMessage()]);
     return $this->json(['error' => 'PLC unreachable'], 503);
 }
 ```
@@ -71,47 +102,37 @@ try {
 ```
 <!-- @endcode-block -->
 
-## PolicyException
+## SecurityException
 
-Requested security policy isn't offered by the server.
+Cert / policy / mode failures during handshake. Subclasses:
 
-**Causes:** typo in policy name; server too old to support
-modern policies (e.g., ECC).
+- `UntrustedCertificateException` — server cert was rejected by
+  the trust policy.
+- `CertificateParseException` — server cert was malformed.
 
-**Response:** configuration bug. Use `vendor/bin/opcua-cli
-discover` to see what the server actually offers.
+Inspect the message for the operator alert; trust pinning is
+done out-of-band (see [Trust store](../security/trust-store.md)).
 
-## CertificateException
+## HandshakeException
 
-Cert validation failure during handshake.
-
-| Field          | Type      | Meaning                                            |
-| -------------- | --------- | -------------------------------------------------- |
-| `fingerprint`  | `?string` | SHA-256 of the offending cert                       |
-| `reason`        | `string`  | `'untrusted'`, `'expired'`, `'hostname-mismatch'`, … |
-
-**Symfony response:** operator-level. Trigger a Notifier alert
-and surface to admin UI. See [Trust store](../security/trust-store.md).
-
-## AuthenticationException
-
-User-identity rejection.
-
-**Causes:** wrong username/password; locked-out user;
-user-cert not in server trust list.
-
-**Response:** generic error to the operator (don't leak whether
-the username or password was wrong).
+The Hello/OpenSecureChannel exchange was rejected. Typical
+causes: protocol-version mismatch, security policy not offered,
+endpoint URL typo.
 
 ## ServiceException
 
 Server returned a `Bad_*` status. The connection is healthy;
 the operation was rejected.
 
-| Field         | Type      | Meaning                                |
-| ------------- | --------- | -------------------------------------- |
-| `statusCode`   | `int`     | OPC UA status code (numeric)            |
-| `statusName`    | `string`  | Human name (`Bad_NodeIdInvalid`, …)     |
+The status code is **private**; access it through:
+
+```php
+$code = $e->getStatusCode();          // int
+$name = \PhpOpcua\Client\Types\StatusCode::getName($code);  // string
+```
+
+There is **no `$statusName` public property**. Always go through
+`StatusCode::getName($code)`.
 
 **Common causes:**
 
@@ -124,16 +145,20 @@ the operation was rejected.
 | `Bad_NotWritable`            | Node isn't writable                          |
 | `Bad_UserAccessDenied`       | User lacks permission                         |
 | `Bad_OutOfRange`             | Value outside engineering range               |
+| `Bad_SessionIdInvalid`       | Session expired server-side                   |
 
 **Response:** logic bug or permission misconfig. Surface the
-`statusName` to the developer/operator.
+status name to the developer/operator.
 
 <!-- @code-block language="php" label="targeted catch" -->
 ```php
+use PhpOpcua\Client\Exception\ServiceException;
+use PhpOpcua\Client\Types\StatusCode;
+
 try {
     $this->client->write('ns=2;s=Setpoint', 9999);
 } catch (ServiceException $e) {
-    if ($e->statusName === 'Bad_OutOfRange') {
+    if (StatusCode::getName($e->getStatusCode()) === 'Bad_OutOfRange') {
         return $this->json(['error' => 'value out of range'], 422);
     }
     throw $e;
@@ -152,15 +177,6 @@ NodeManagement against UA-.NETStandard).
 
 **Response:** feature isn't available for this server. Disable
 the feature in the UI or fallback to a different approach.
-
-## InactiveSessionException
-
-Server timed out the session. The bundle reopens on the next
-call automatically — but the current call fails.
-
-**Response:** retry the call. If it persists, check the daemon's
-`session_timeout` is **less** than the server's
-`MaxSessionTimeout`.
 
 ## EncodingException
 
@@ -187,7 +203,8 @@ listener:
 ```php
 namespace App\EventListener;
 
-use PhpOpcua\Client\Exception\{ConnectionException, InactiveSessionException, ServiceException};
+use PhpOpcua\Client\Exception\{ConnectionException, SecurityException, ServiceException};
+use PhpOpcua\Client\Types\StatusCode;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -206,20 +223,27 @@ final class OpcuaExceptionListener
     {
         $e = $event->getThrowable();
 
-        if ($e instanceof ConnectionException || $e instanceof InactiveSessionException) {
+        if ($e instanceof ConnectionException) {
             $this->logger->warning($e->getMessage());
             $event->setResponse(new JsonResponse(['error' => 'OPC UA unavailable'], 503));
             return;
         }
 
+        if ($e instanceof SecurityException) {
+            $this->logger->error('OPC UA security error', ['message' => $e->getMessage()]);
+            $event->setResponse(new JsonResponse(['error' => 'OPC UA security error'], 502));
+            return;
+        }
+
         if ($e instanceof ServiceException) {
+            $statusName = StatusCode::getName($e->getStatusCode());
             $this->logger->error('OPC UA service error', [
-                'status' => $e->statusName ?? 'unknown',
+                'status' => $statusName,
                 'message' => $e->getMessage(),
             ]);
             $event->setResponse(new JsonResponse([
                 'error'   => 'OPC UA service error',
-                'status'  => $e->statusName ?? 'unknown',
+                'status'  => $statusName,
                 'message' => $e->getMessage(),
             ], 502));
         }
@@ -236,6 +260,8 @@ Fingerprint by status code (not message):
 
 <!-- @code-block language="php" label="Sentry scope" -->
 ```php
+use PhpOpcua\Client\Exception\ServiceException;
+use PhpOpcua\Client\Types\StatusCode;
 use Sentry\State\Scope;
 
 \Sentry\configureScope(function (Scope $scope) use ($e) {
@@ -243,7 +269,7 @@ use Sentry\State\Scope;
         $scope->setFingerprint([
             '{{ default }}',
             'opcua-service',
-            $e->statusName ?? 'unknown',
+            StatusCode::getName($e->getStatusCode()),
         ]);
     }
 });
@@ -260,8 +286,11 @@ use PhpOpcua\Client\Exception\ConnectionException;
 use PhpOpcua\Client\Testing\MockClient;
 
 $mock = MockClient::create()
-    ->onRead('ns=2;s=Speed', function () {
-        throw new ConnectionException('PLC down');
+    ->onRead(function (string $nodeId) {
+        if ((string) $nodeId === 'ns=2;s=Speed') {
+            throw new ConnectionException('PLC down');
+        }
+        // ...
     });
 
 static::getContainer()->set(OpcUaClientInterface::class, $mock);

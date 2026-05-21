@@ -54,10 +54,13 @@ public function connect(?string $name = null): OpcUaClientInterface
 Returns a **connected** client for the named connection. In
 managed mode, opens the daemon session if not yet opened.
 
-`$name` defaults to `config('php_opcua_symfony_opcua.default')`,
-which defaults to `'default'`.
+`$name` defaults to the value of `getDefaultConnection()` — which
+reads `$this->config['default']` and falls back to `'default'`.
+The `$config` array is the merged
+`php_opcua_symfony_opcua.*` config tree injected by the bundle;
+there is no Laravel-style `config(...)` helper involved.
 
-Throws `InvalidArgumentException` if the name isn't in
+Throws `\InvalidArgumentException` if the name isn't in
 `connections.*`.
 
 ### `connection()`
@@ -68,8 +71,20 @@ public function connection(?string $name = null): OpcUaClientInterface
 ```
 <!-- @endcode-block -->
 
-Returns a client without forcing connection (in managed mode).
-For direct mode, equivalent to `connect()`.
+Returns a client for the named connection.
+
+- **Managed mode:** the returned `ManagedClient` is configured
+  but not yet connected — IPC handshake happens lazily on the
+  first request.
+- **Direct mode:** `connection()` calls `ClientBuilder::connect()`
+  during the call. The returned `Client` is already connected at
+  the OPC UA level (the TCP handshake and OpenSecureChannel /
+  CreateSession / ActivateSession round-trips have run).
+
+The only meaningful difference between `connection()` and
+`connect()` is that `connect()` *forces* an immediate
+`ManagedClient::connect($endpoint)` if the cached managed client
+reports `isConnected() === false`.
 
 ### `connectTo()`
 
@@ -93,12 +108,14 @@ Config keys: same as a YAML `connections.*` entry.
 
 <!-- @code-block language="php" label="disconnect" -->
 ```php
-public function disconnect(string|OpcUaClientInterface|null $target = null): void
+public function disconnect(?string $name = null): void
 ```
 <!-- @endcode-block -->
 
-Closes a connection. Accepts a name, a client instance, or
-`null` (default).
+Closes the named connection. `$name` defaults to the value of
+`getDefaultConnection()`. The method accepts **only** a string
+(or `null`); passing a client instance will TypeError on PHP 8.2+.
+To close every cached connection, call `disconnectAll()`.
 
 ### `disconnectAll()`
 
@@ -118,8 +135,12 @@ public function isSessionManagerRunning(): bool
 ```
 <!-- @endcode-block -->
 
-Probes the configured daemon endpoint. `true` if reachable
-(Unix socket exists, or TCP — assumed reachable).
+Checks the configured daemon endpoint **passively**: for a Unix
+socket it does `file_exists($path)`; for a TCP endpoint it
+returns `true` without actually connecting. This is not an
+active ping — the daemon process could have crashed and the
+socket file still exists for a short window before the OS cleans
+it up.
 
 ### `getDefaultConnection()`
 
@@ -193,7 +214,7 @@ That's how `Opcua::read()` works without the manager defining
 `read()` explicitly.
 
 This works for any method on `OpcUaClientInterface` — `write`,
-`browse`, `subscribe`, `callMethod`, etc.
+`browse`, `call`, `createSubscription`, `historyReadRaw`, etc.
 
 ## Subclassing
 

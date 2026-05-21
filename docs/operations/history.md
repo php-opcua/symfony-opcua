@@ -1,6 +1,6 @@
 ---
 eyebrow: 'Docs · Operations'
-lede:    'Reading historical values from a HistoryServer. Time-range queries, aggregates, continuation, and the Doctrine bridge pattern.'
+lede:    'Reading historical values from a HistoryServer. Time-range queries, server-side aggregates, at-time reads, and the Doctrine bridge pattern.'
 
 see_also:
   - { href: './reading.md',                          meta: '6 min' }
@@ -13,14 +13,44 @@ next: { label: 'Session manager · Overview', href: '../session-manager/overview
 # History
 
 Historized tags (most modern OPC UA servers do this for some
-subset) keep a time series. The `historyRead` service queries
-it.
+subset) keep a time series. The `historyRead` service queries it.
 
 <!-- @callout type="note" -->
 **Not every server is a historian.** Check the node's
 `Historizing` attribute or the server's `AccessHistoryData`
 capability bit before assuming history is available.
 <!-- @endcallout -->
+
+## The real API — three flat methods
+
+`opcua-client` exposes three flat `historyRead*` methods on
+`OpcUaClientInterface` (no fluent builder). The signatures are:
+
+```php
+historyReadRaw(
+    NodeId|string $nodeId,
+    ?\DateTimeImmutable $startTime = null,
+    ?\DateTimeImmutable $endTime = null,
+    int $numValuesPerNode = 0,
+    bool $returnBounds = false,
+): array;   // DataValue[]
+
+historyReadProcessed(
+    NodeId|string $nodeId,
+    \DateTimeImmutable $startTime,
+    \DateTimeImmutable $endTime,
+    float $processingInterval,
+    NodeId $aggregateType,
+): array;   // DataValue[]
+
+historyReadAtTime(
+    NodeId|string $nodeId,
+    array $timestamps,   // DateTimeImmutable[]
+): array;   // DataValue[]
+```
+
+All three return a chronological list of `DataValue` — same shape
+as a live `read()`.
 
 ## Raw history read
 
@@ -34,20 +64,19 @@ final class HistoryService
 
     public function lastHour(string $node): array
     {
-        return $this->client->historyBuilder()
-            ->node($node)
-            ->between(
-                new \DateTimeImmutable('-1 hour'),
-                new \DateTimeImmutable(),
-            )
-            ->execute();
+        return $this->client->historyReadRaw(
+            $node,
+            new \DateTimeImmutable('-1 hour'),
+            new \DateTimeImmutable(),
+        );
     }
 }
 ```
 <!-- @endcode-block -->
 
-Returns a chronologically-ordered list of `DataValue` — same
-shape as a live `read()`.
+`numValuesPerNode = 0` (the default) means "no client-side cap";
+the client transparently follows continuation points until the
+range is exhausted.
 
 ## Continuation
 
@@ -64,15 +93,13 @@ $cursor = new \DateTimeImmutable('-1 day');
 $end    = new \DateTimeImmutable();
 
 while ($cursor < $end) {
-    $chunkEnd = min(
-        $cursor->modify('+1 hour'),
-        $end
-    );
+    $chunkEnd = min($cursor->modify('+1 hour'), $end);
 
-    $values = $this->client->historyBuilder()
-        ->node('ns=2;s=Speed')
-        ->between($cursor, $chunkEnd)
-        ->execute();
+    $values = $this->client->historyReadRaw(
+        'ns=2;s=Speed',
+        $cursor,
+        $chunkEnd,
+    );
 
     foreach ($values as $dv) {
         $reading = (new PlcReading())
@@ -91,78 +118,102 @@ while ($cursor < $end) {
 
 Hour-sized chunks fit most usage.
 
-## Aggregates
+## Aggregates — `historyReadProcessed`
 
 Most servers support server-side aggregates over time buckets.
 The wire savings are large — let the server collapse 30 000 raw
-values into 60 minute-buckets:
+values into 60 minute-buckets. Pass the aggregate-type `NodeId`
+that the server advertises (well-known aggregates live under
+`ns=0` — e.g. `Average` is `ns=0;i=2342`).
 
 <!-- @code-block language="php" label="aggregate" -->
 ```php
-$buckets = $this->client->historyBuilder()
-    ->node('ns=2;s=Speed')
-    ->between(new \DateTimeImmutable('-1 day'), new \DateTimeImmutable())
-    ->aggregate('Average', interval: '1 hour')
-    ->execute();
+use PhpOpcua\Client\Types\NodeId;
+
+$buckets = $this->client->historyReadProcessed(
+    'ns=2;s=Speed',
+    new \DateTimeImmutable('-1 day'),
+    new \DateTimeImmutable(),
+    3600000.0,                              // 1 hour in milliseconds
+    NodeId::numeric(0, 2342),               // Average aggregate type
+);
 ```
 <!-- @endcode-block -->
 
-Supported aggregates (server-dependent):
+Common aggregate NodeIds (server-dependent — verify against the
+server's `Server.ServerCapabilities.AggregateFunctions`):
 
-- `Average` — arithmetic mean
-- `Total` — integral over time
-- `Minimum` / `Maximum`
-- `Count`
-- `TimeAverage` — time-weighted mean (better for sparse signals)
-- `StandardDeviationSample`
+| Aggregate              | NodeId             |
+| ---------------------- | ------------------ |
+| `Average`              | `ns=0;i=2342`      |
+| `Minimum`              | `ns=0;i=2346`      |
+| `Maximum`              | `ns=0;i=2347`      |
+| `Total`                | `ns=0;i=2344`      |
+| `Count`                | `ns=0;i=2352`      |
+| `TimeAverage`          | `ns=0;i=11285`     |
+| `StandardDeviationSample`| `ns=0;i=11427`   |
 
-Check the server's
-`Server.ServerCapabilities.AggregateFunctions` for the supported
-list.
+`$processingInterval` is the bucket width in **milliseconds** as a
+`float` — `3600000.0` is one hour, `60000.0` is one minute.
 
-## At-time reads
+## At-time reads — `historyReadAtTime`
 
-For a single point at a specific moment:
+For specific moments (the server interpolates / picks the closest
+historized point):
 
 <!-- @code-block language="php" label="at-time" -->
 ```php
-$dv = $this->client->historyBuilder()
-    ->node('ns=2;s=Speed')
-    ->at(new \DateTimeImmutable('2026-05-15 10:30:00'))
-    ->execute();
+$values = $this->client->historyReadAtTime(
+    'ns=2;s=Speed',
+    [
+        new \DateTimeImmutable('2026-05-15 10:00:00'),
+        new \DateTimeImmutable('2026-05-15 10:30:00'),
+        new \DateTimeImmutable('2026-05-15 11:00:00'),
+    ],
+);
 ```
 <!-- @endcode-block -->
 
-The server interpolates to that moment.
+Returns one `DataValue` per requested timestamp in the order
+supplied.
 
 ## Multi-node history
 
+The three history methods operate on a **single** node ID. To pull
+history for several nodes, loop:
+
 <!-- @code-block language="php" label="multi-node" -->
 ```php
-$results = $this->client->historyBuilder()
-    ->node('ns=2;s=Speed')
-    ->node('ns=2;s=Temperature')
-    ->node('ns=2;s=Pressure')
-    ->between(new \DateTimeImmutable('-1 hour'), new \DateTimeImmutable())
-    ->executeMany();
+$nodes = ['ns=2;s=Speed', 'ns=2;s=Temperature', 'ns=2;s=Pressure'];
+$results = [];
+$from = new \DateTimeImmutable('-1 hour');
+$to   = new \DateTimeImmutable();
 
-// $results['ns=2;s=Speed']        => array of DataValue
-// $results['ns=2;s=Temperature']  => array of DataValue
-// ...
+foreach ($nodes as $node) {
+    $results[$node] = $this->client->historyReadRaw($node, $from, $to);
+}
 ```
 <!-- @endcode-block -->
 
+For very wide fan-outs (50+ nodes), schedule each fetch on a
+Messenger queue instead of looping in the request.
+
 ## Combining live + history
 
-A common analytics pattern: last 24 hours + current value:
+A common analytics pattern: last 24 hours of aggregated history
+plus the current live value:
 
 <!-- @code-block language="php" label="last 24h + current" -->
 ```php
-$series = $this->client->historyBuilder()
-    ->node('ns=2;s=Speed')
-    ->between(new \DateTimeImmutable('-1 day'), new \DateTimeImmutable())
-    ->aggregate('Average', interval: '5 minutes')
-    ->execute();
+use PhpOpcua\Client\Types\NodeId;
+
+$series = $this->client->historyReadProcessed(
+    'ns=2;s=Speed',
+    new \DateTimeImmutable('-1 day'),
+    new \DateTimeImmutable(),
+    300000.0,                          // 5-minute buckets
+    NodeId::numeric(0, 2342),          // Average
+);
 
 $series[] = $this->client->read('ns=2;s=Speed');
 
@@ -191,15 +242,15 @@ The third option is most common in mature plants.
 | ---------------------------------- | ------------------------------------- |
 | 1 node, 1 hour raw (~3600 vals)     | 200-500 ms                            |
 | 1 node, 1 day raw                   | 1-3 s                                 |
-| 1 node, 1 day @ 1 min average        | 100-300 ms                           |
+| 1 node, 1 day @ 1-min average        | 100-300 ms                           |
 | 100 nodes, 1 hour raw                | 1-5 s                                 |
 
-For analytics dashboards, **always** use server-side aggregates.
+For analytics dashboards, **always** use `historyReadProcessed`.
 
 ## In Messenger handlers
 
 History reads are slow and bursty — dispatch via Messenger
-rather than running in the request:
+rather than running them in the request:
 
 <!-- @code-block language="php" label="src/Message/FetchDailyHistory.php" -->
 ```php
@@ -223,6 +274,7 @@ use App\Entity\DailyPlcAggregate;
 use App\Message\FetchDailyHistory;
 use Doctrine\ORM\EntityManagerInterface;
 use PhpOpcua\Client\OpcUaClientInterface;
+use PhpOpcua\Client\Types\NodeId;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 
 #[AsMessageHandler]
@@ -238,11 +290,13 @@ final class FetchDailyHistoryHandler
         $start = new \DateTimeImmutable($message->day . ' 00:00:00');
         $end   = $start->modify('+1 day');
 
-        $buckets = $this->client->historyBuilder()
-            ->node($message->nodeId)
-            ->between($start, $end)
-            ->aggregate('Average', interval: '1 hour')
-            ->execute();
+        $buckets = $this->client->historyReadProcessed(
+            $message->nodeId,
+            $start,
+            $end,
+            3600000.0,                       // 1 hour buckets
+            NodeId::numeric(0, 2342),        // Average
+        );
 
         foreach ($buckets as $dv) {
             $agg = (new DailyPlcAggregate())

@@ -266,13 +266,15 @@ Or use a proper secret scanner (gitleaks, trufflehog).
 
 ## When credentials fail
 
-| Error                                       | Cause                                           |
-| ------------------------------------------- | ----------------------------------------------- |
-| `AuthenticationException — wrong password`   | Password typo or rotation drift                  |
-| `AuthenticationException — user unknown`     | Username doesn't exist on the server             |
-| `AuthenticationException — locked out`       | Too many failed attempts; server lockout         |
-| `Bad_IdentityTokenRejected`                   | User-cert not in the server's user trust list   |
-| `Bad_IdentityTokenInvalid`                    | Cert expired or malformed                        |
+Authentication failures surface as `ServiceException` with one
+of the OPC UA `Bad_*` identity status codes — there is no
+dedicated `AuthenticationException` class in `opcua-client`.
+
+| Status                            | Cause                                           |
+| --------------------------------- | ----------------------------------------------- |
+| `Bad_UserAccessDenied`             | Wrong username / password or role-denied         |
+| `Bad_IdentityTokenRejected`        | Token format unsupported / locked out            |
+| `Bad_IdentityTokenInvalid`         | Cert expired or malformed                        |
 
 See [Debugging](../observability/debugging.md).
 

@@ -73,8 +73,9 @@ session until:
 
 - An explicit `$opcua->disconnect()`.
 - A network error severs the session (`ConnectionException`).
-- The server times out the session
-  (`InactiveSessionException`).
+- The server times out the session — surfacing as a
+  `ServiceException` with `Bad_SessionIdInvalid` /
+  `Bad_SessionNotActivated` on the next request.
 
 The bundle **does not auto-reconnect transparently**. A failed
 call surfaces as an exception; the next call attempts a fresh
@@ -96,24 +97,26 @@ connections:
 
 <!-- @code-block language="php" label="disconnect surface" -->
 ```php
-$opcua->disconnect();              // default
-$opcua->disconnect('plc-line-b');  // named
-$opcua->disconnect($clientInstance); // by instance (ad-hoc-friendly)
+$opcua->disconnect();              // default connection
+$opcua->disconnect('plc-line-b');  // named connection
 $opcua->disconnectAll();           // every cached connection
 ```
 <!-- @endcode-block -->
+
+`disconnect()` accepts only `?string $name = null`. To close an
+ad-hoc connection, pass the `$as` key you supplied to
+`connectTo($endpoint, $config, $as)`.
 
 After `disconnect`, the next `connect(...)` opens fresh. No
 halfway state.
 
 ## Error semantics
 
-| Exception                       | Manager response                                |
-| ------------------------------- | ----------------------------------------------- |
-| `ConnectionException`           | Cache entry invalidated; next call reopens     |
-| `InactiveSessionException`      | Same                                            |
-| `ServiceException`              | Cache stays — server reached, request rejected |
-| `PolicyException` / `CertificateException` on open | Cache entry not populated; exception bubbles |
+| Exception                                              | Manager response                                |
+| ------------------------------------------------------- | ----------------------------------------------- |
+| `ConnectionException`                                    | Cache entry invalidated; next call reopens     |
+| `ServiceException` (incl. `Bad_SessionIdInvalid`)        | Cache stays — server reached, request rejected |
+| `SecurityException` / `HandshakeException` on open       | Cache entry not populated; exception bubbles |
 
 You don't need explicit `disconnect()` after a
 `ConnectionException` — the manager handles it.
@@ -182,7 +185,7 @@ Consequences:
   can **share** the same daemon-held session — matched on
   `(endpoint + credentials + security)`.
 - Worker restarts don't close server-side sessions.
-- The daemon's `session_timeout` governs when an idle session
+- The daemon's `session_manager.timeout` governs when an idle session
   is actually closed.
 
 See [Session manager · Overview](../session-manager/overview.md).
@@ -200,13 +203,28 @@ See [Testing · Kernel tests](../testing/kernel-tests.md).
 
 ## Disconnect-on-shutdown
 
-The `OpcuaManager` registers a `register_shutdown_function()`
-that calls `disconnectAll()` on PHP shutdown. This catches FPM
-end-of-request and Messenger worker exits, tidying daemon-side
-IPC handles.
+The bundle does **not** register a global
+`register_shutdown_function`. Connections cached in
+`OpcuaManager::$connections` are released when the process exits
+(PHP's normal object teardown). If you want a deterministic
+hook — for example, to log a clean shutdown — register one in
+your application kernel (`kernel.terminate` listener) or in your
+long-running command's `terminate()`:
 
-You don't need to do anything in `terminate()` or `__destruct`
-— the bundle handles it.
+```php
+use Symfony\Component\HttpKernel\Event\TerminateEvent;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+
+#[AsEventListener]
+public function __invoke(TerminateEvent $event): void
+{
+    $this->opcua->disconnectAll();
+}
+```
+
+For Messenger consumers, the `--time-limit` / `--memory-limit`
+exit path will trigger `OpcuaManager`'s destructor and the
+underlying client's `disconnect()` at process teardown.
 
 ## Octane / FrankenPHP / RoadRunner-style runtimes
 
@@ -237,8 +255,8 @@ $client->read(...)
     ↓
 return response
     ↓
-PHP shutdown → register_shutdown_function fires         [cache: ∅]
-    →  Client::disconnect()
+PHP process exit (FPM end-of-request, worker `--time-limit`)
+    →  OpcuaManager destructed; cached clients released         [cache: ∅]
 ```
 <!-- @endcode-block -->
 

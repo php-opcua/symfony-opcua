@@ -41,19 +41,23 @@ In application code, you write a listener:
 namespace App\EventListener;
 
 use App\Entity\PlcReading;
+use App\Service\HandleToNodeMap;
 use Doctrine\ORM\EntityManagerInterface;
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 final class StoreSpeedReading
 {
-    public function __construct(private EntityManagerInterface $em) {}
+    public function __construct(
+        private EntityManagerInterface $em,
+        private HandleToNodeMap $map,
+    ) {}
 
     #[AsEventListener]
     public function __invoke(DataChangeReceived $event): void
     {
         $reading = (new PlcReading())
-            ->setNodeId($event->nodeId)
+            ->setNodeId($this->map->resolve($event->clientHandle))
             ->setValue($event->dataValue->getValue())
             ->setStatusCode($event->dataValue->statusCode)
             ->setSourceAt($event->dataValue->sourceTimestamp);
@@ -65,7 +69,10 @@ final class StoreSpeedReading
 ```
 <!-- @endcode-block -->
 
-The daemon does the OPC UA work; your listener just reacts.
+The daemon does the OPC UA work; your listener just reacts. The
+event carries `$clientHandle` (the integer you assigned at
+monitored-item creation); resolve it back to a logical `nodeId`
+through a map your application maintains.
 
 ## Enabling
 
@@ -91,18 +98,22 @@ OPCUA_AUTO_PUBLISH=true
 ```
 <!-- @endcode-block -->
 
-That's it. Any `$opcua->subscribe()` call from application code
-opts in automatically.
+That's it. Any subscription created via
+`$opcua->connect()->createSubscription(...)` plus
+`createMonitoredItems(...)` opts in automatically — once the
+daemon's auto-publish loop is running, every notification it
+receives is dispatched on the Symfony `EventDispatcher`.
 
 ## Event types
 
 | Event class                                          | OPC UA notification                          |
 | ---------------------------------------------------- | -------------------------------------------- |
-| `PhpOpcua\Client\Events\DataChangeReceived`           | Monitored item data change                   |
-| `PhpOpcua\Client\Events\EventNotificationReceived`    | Alarm / event from event-notifier            |
-| `PhpOpcua\Client\Events\SubscriptionStatusChanged`    | Server-reported subscription status change   |
-| `PhpOpcua\Client\Events\AlarmActivated`                | Alarm transitioned to active                 |
-| `PhpOpcua\Client\Events\AlarmAcknowledged`             | Alarm acknowledged                            |
+| `PhpOpcua\Client\Event\DataChangeReceived`           | Monitored item data change                   |
+| `PhpOpcua\Client\Event\EventNotificationReceived`    | Alarm / event from event-notifier            |
+| `PhpOpcua\Client\Event\PublishResponseReceived`      | Any publish response (incl. keep-alives)     |
+| `PhpOpcua\Client\Event\SubscriptionKeepAlive`        | Server keep-alive on an idle subscription    |
+| `PhpOpcua\Client\Event\AlarmActivated`                | Alarm transitioned to active                 |
+| `PhpOpcua\Client\Event\AlarmAcknowledged`             | Alarm acknowledged                            |
 
 See [Events overview](../events/overview.md) for the field
 reference on each.
@@ -113,7 +124,7 @@ reference on each.
 
 <!-- @code-block language="php" label="auto-discovered" -->
 ```php
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 #[AsEventListener]
@@ -131,7 +142,7 @@ Old-style `services.yaml` works too:
 services:
     App\EventListener\StoreSpeedReading:
         tags:
-            - { name: kernel.event_listener, event: 'PhpOpcua\Client\Events\DataChangeReceived' }
+            - { name: kernel.event_listener, event: 'PhpOpcua\Client\Event\DataChangeReceived' }
 ```
 <!-- @endcode-block -->
 
@@ -142,8 +153,15 @@ Prefer the attribute — it lives next to the listener code.
 <!-- @code-block language="php" label="end-to-end" -->
 ```php
 // 1. Subscribe (from anywhere — controller, command, listener)
-$sub = $this->opcua->connect()->subscribe(publishingInterval: 500);
-$sub->monitor('ns=2;s=Speed');
+$client = $this->opcua->connect();
+$sub = $client->createSubscription(publishingInterval: 500.0);
+
+$client->createMonitoredItems(
+    $sub->subscriptionId,
+    [
+        ['nodeId' => 'ns=2;s=Speed', 'clientHandle' => 1],
+    ],
+);
 
 // 2. Done — daemon holds the subscription, your listener gets the events.
 ```
@@ -202,7 +220,7 @@ dispatcher:
 namespace App\EventListener;
 
 use App\Message\StoreReading;
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -214,10 +232,10 @@ final class DispatchDataChange
     public function __invoke(DataChangeReceived $event): void
     {
         $this->bus->dispatch(new StoreReading(
-            nodeId:     $event->nodeId,
-            value:      $event->dataValue->getValue(),
-            statusCode: $event->dataValue->statusCode,
-            at:         $event->dataValue->sourceTimestamp,
+            clientHandle: $event->clientHandle,
+            value:        $event->dataValue->getValue(),
+            statusCode:   $event->dataValue->statusCode,
+            at:           $event->dataValue->sourceTimestamp,
         ));
     }
 }
@@ -235,22 +253,28 @@ updates:
 ```php
 namespace App\EventListener;
 
-use PhpOpcua\Client\Events\DataChangeReceived;
+use App\Service\HandleToNodeMap;
+use PhpOpcua\Client\Event\DataChangeReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Mercure\HubInterface;
 use Symfony\Component\Mercure\Update;
 
 final class BroadcastDataChange
 {
-    public function __construct(private HubInterface $hub) {}
+    public function __construct(
+        private HubInterface $hub,
+        private HandleToNodeMap $map,
+    ) {}
 
     #[AsEventListener]
     public function __invoke(DataChangeReceived $event): void
     {
+        $nodeId = $this->map->resolve($event->clientHandle);
+
         $this->hub->publish(new Update(
-            topics: ['/plc/' . $event->nodeId, '/plc/all'],
+            topics: ['/plc/' . $nodeId, '/plc/all'],
             data: json_encode([
-                'node_id'   => $event->nodeId,
+                'node_id'   => $nodeId,
                 'value'     => $event->dataValue->getValue(),
                 'good'      => $event->dataValue->statusCode === 0,
                 'at'        => $event->dataValue->sourceTimestamp?->format('c'),
@@ -302,8 +326,8 @@ hard-coded list.
 - You're testing — turn it off to isolate.
 
 The setting is **per daemon process**, not per connection.
-Selective filtering happens in listeners (by `nodeId`,
-`connection`, severity, etc.).
+Selective filtering happens in listeners (by `clientHandle`,
+client instance comparison, severity, etc.).
 
 ## Where to read next
 

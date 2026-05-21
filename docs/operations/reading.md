@@ -54,11 +54,11 @@ For more than ~3 nodes, batch:
 
 <!-- @code-block language="php" label="batch" -->
 ```php
-$values = $this->client->readBuilder()
+$values = $this->client->readMulti(null)
     ->node('ns=2;s=Speed')
     ->node('ns=2;s=Temperature')
     ->node('ns=2;s=Pressure')
-    ->executeMany();
+    ->execute();
 
 // $values is an array of DataValue, same order as nodes
 ```
@@ -76,19 +76,20 @@ OPC UA nodes have 22 attributes. To read others:
 ```php
 use PhpOpcua\Client\Types\AttributeId;
 
-$display = $this->client->readBuilder()
-    ->node('ns=2;s=Speed')
-    ->attribute(AttributeId::DisplayName)
-    ->execute()
+$display = $this->client
+    ->read('ns=2;s=Speed', AttributeId::DisplayName)
     ->getValue();        // "Speed"
 
-$access = $this->client->readBuilder()
-    ->node('ns=2;s=Speed')
-    ->attribute(AttributeId::AccessLevel)
-    ->execute()
+$access = $this->client
+    ->read('ns=2;s=Speed', AttributeId::AccessLevel)
     ->getValue();        // byte bitmask
 ```
 <!-- @endcode-block -->
+
+The signature of `read()` is
+`read(NodeId|string $nodeId, int $attributeId = AttributeId::Value,
+bool $refresh = false): DataValue`. The **second** parameter is
+the attribute id, not a `bool $refresh`.
 
 Common non-Value attributes:
 
@@ -181,7 +182,7 @@ if (StatusCode::isGood($dv->statusCode))      { /* ... */ }
 if (StatusCode::isUncertain($dv->statusCode)) { /* ... */ }
 if (StatusCode::isBad($dv->statusCode))       { /* ... */ }
 
-$name = StatusCode::name($dv->statusCode);  // 'Good' / 'BadCommunicationError' / …
+$name = StatusCode::getName($dv->statusCode);  // 'Good' / 'BadCommunicationError' / …
 ```
 <!-- @endcode-block -->
 
@@ -192,15 +193,14 @@ Per failure mode:
 | Exception                       | Trigger                                | Right response                    |
 | ------------------------------- | --------------------------------------- | --------------------------------- |
 | `ConnectionException`            | TCP layer issue                         | Retry with backoff                |
-| `InactiveSessionException`       | Server-side session timeout              | Retry (transparent reconnect)     |
-| `ServiceException`               | Server returned `Bad_*`                  | Surface to caller (likely permanent) |
+| `ServiceException`               | Server returned `Bad_*` (e.g. expired session, bad node id) | Surface; retry only if status indicates a transient cause |
 | `EncodingException`              | Wire decode failed                      | Bug — report                      |
 
 <!-- @code-block language="php" label="resilient read" -->
 ```php
 namespace App\Service;
 
-use PhpOpcua\Client\Exception\{ConnectionException, InactiveSessionException};
+use PhpOpcua\Client\Exception\{ConnectionException, ServiceException};
 use PhpOpcua\Client\OpcUaClientInterface;
 use Psr\Log\LoggerInterface;
 
@@ -217,7 +217,7 @@ final class ResilientSpeedReader
             try {
                 $dv = $this->client->read('ns=2;s=Speed');
                 return $dv->statusCode === 0 ? (float) $dv->getValue() : null;
-            } catch (ConnectionException | InactiveSessionException $e) {
+            } catch (ConnectionException $e) {
                 $this->logger->warning('Speed read retry', [
                     'attempt' => $attempt, 'error' => $e->getMessage(),
                 ]);
@@ -268,9 +268,10 @@ maintains the latest value in Symfony's cache:
 
 <!-- @code-block language="php" label="subscription → cache" -->
 ```php
-// In an event listener on DataChangeReceived:
+// In an event listener on DataChangeReceived — the event carries
+// $clientHandle, not $nodeId; resolve through your own map.
 $cache->save(
-    $cache->getItem('opcua.latest.' . $event->nodeId)
+    $cache->getItem('opcua.latest.' . $event->clientHandle)
         ->set([
             'value'  => $event->dataValue->getValue(),
             'status' => $event->dataValue->statusCode,

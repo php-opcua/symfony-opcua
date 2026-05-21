@@ -66,8 +66,9 @@ php_opcua_symfony_opcua:
 <!-- @endcode-block -->
 
 Anything beyond `None` requires `client_certificate` and
-`client_key`. The bundle raises `CertificateException` on
-connect otherwise.
+`client_key`. The bundle raises `SecurityException` (or a
+`CertificateParseException` for malformed PEM) on connect
+otherwise.
 
 ## How the server negotiates
 
@@ -75,7 +76,8 @@ The OPC UA discovery phase reports `EndpointDescriptions` — one
 per `(policy, mode)` the server offers. The bundle picks one
 matching your config that the server advertises.
 
-Mismatch → `PolicyException` on connect.
+Mismatch → `HandshakeException` (or, for the trust/identity side,
+`SecurityException`) on connect.
 
 Discover what a server offers:
 

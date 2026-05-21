@@ -70,8 +70,9 @@ The line: **does the config live in code (YAML) or in data
 ## Caching identity
 
 `connectTo` caches the resulting client under the key you pass
-as `$as` (or a hash of the config if you omit it). Two calls
-with the **same key** return the **same client**:
+as `$as`. When you omit `$as`, the fallback key is
+`'ad-hoc:' . $endpointUrl` — **not** a hash of the config. Two
+calls with the **same key** return the **same client**:
 
 <!-- @code-block language="php" label="cache" -->
 ```php
@@ -192,8 +193,10 @@ $opcua->disconnectAll();
 ```
 <!-- @endcode-block -->
 
-`disconnect` accepts either the `$as` name or the client
-instance itself.
+`disconnect` accepts the `$as` name (a string) — it does not
+accept a client instance. For an ad-hoc connection opened
+without `$as`, the cache key is `'ad-hoc:' . $endpointUrl`; pass
+that string to release it.
 
 ## Mixed style
 

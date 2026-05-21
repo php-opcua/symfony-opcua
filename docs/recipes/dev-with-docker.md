@@ -232,11 +232,14 @@ migrate:
 ## Trust-store flow under Docker
 
 The trust store lives in the bind-mounted directory, so both
-the container and host see the same files:
+the container and host see the same files. Pin the test
+server's cert using the `opcua-cli` companion package (or your
+own `app:trust:add` Symfony command — see
+[Security · Trust store](../security/trust-store.md)):
 
 <!-- @code-block language="bash" label="terminal" -->
 ```bash
-docker compose exec app php bin/console opcua:trust:add \
+docker compose exec app vendor/bin/opcua trust:add \
     opc.tcp://opcua-test:4841
 ```
 <!-- @endcode-block -->

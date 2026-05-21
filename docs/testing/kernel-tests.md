@@ -159,7 +159,8 @@ For listeners that dispatch on `DataChangeReceived`:
 namespace App\Tests\Functional;
 
 use App\EventListener\StoreSpeedReading;
-use PhpOpcua\Client\Events\DataChangeReceived;
+use PhpOpcua\Client\Event\DataChangeReceived;
+use PhpOpcua\Client\Testing\MockClient;
 use PhpOpcua\Client\Types\DataValue;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
@@ -171,12 +172,14 @@ final class StoreSpeedReadingTest extends KernelTestCase
 
         $listener = static::getContainer()->get(StoreSpeedReading::class);
 
+        // DataChangeReceived's public constructor:
+        // ($client, $subscriptionId, $sequenceNumber, $clientHandle, $dataValue)
         $event = new DataChangeReceived(
-            connection:     'default',
-            nodeId:         'ns=2;s=Speed',
-            dataValue:      DataValue::ofDouble(75.0),
-            clientHandle:   1,
-            subscriptionId: 1,
+            client:          MockClient::create(),
+            subscriptionId:  1,
+            sequenceNumber:  1,
+            clientHandle:    1,
+            dataValue:       DataValue::ofDouble(75.0),
         );
 
         $listener($event);

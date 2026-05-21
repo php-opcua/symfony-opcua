@@ -1,6 +1,6 @@
 ---
 eyebrow: 'Docs · Events'
-lede:    'EventNotificationReceived and AlarmActivated — the alarm pipeline. Severity-based routing via the Notifier component, acknowledgement endpoints, audit chains.'
+lede:    'EventNotificationReceived and the alarm-derived events (AlarmActivated, LimitAlarmExceeded, …) — the alarm pipeline. Severity-based routing via the Notifier component, acknowledgement endpoints, audit chains.'
 
 see_also:
   - { href: './data-events.md',                meta: '6 min' }
@@ -15,53 +15,73 @@ next: { label: 'Async listeners with Messenger', href: './async-listeners-with-m
 
 OPC UA distinguishes **data changes** (a value moved) from
 **events** (something happened: a threshold was crossed, a
-condition fired). Events arrive as `EventNotificationReceived`;
-alarm transitions also fire dedicated `AlarmActivated` /
-`AlarmAcknowledged` events.
+condition fired). Events arrive as
+`PhpOpcua\Client\Event\EventNotificationReceived`. When the event
+payload matches an alarm pattern, `opcua-client` *additionally*
+dispatches one of the specific alarm events from
+`opcua-client/docs/observability/event-reference.md` (e.g.
+`AlarmActivated`, `AlarmAcknowledged`, `LimitAlarmExceeded`,
+`OffNormalAlarmTriggered`).
+
+All classes live in `PhpOpcua\Client\Event\` (singular).
 
 <!-- @callout type="note" -->
-**Managed-mode only.** Like data events, alarm events require
-auto-publish.
+**Publish-loop driven.** Like data events, alarm events only fire
+while something is calling `publish()` on the subscription — in
+managed mode that's the daemon with `auto_publish: true`.
 <!-- @endcallout -->
 
 ## Subscribing to events
 
-Subscribe to an event-notifier node:
+Create an event monitored item on a notifier node (typically
+`Server` / `ns=0;i=2253`):
 
 <!-- @code-block language="php" label="event subscription" -->
 ```php
-$sub = $this->opcua->connect()->subscribe(publishingInterval: 1000);
+$client = $this->opcua->connect();
+$sub = $client->createSubscription(publishingInterval: 1000.0);
 
-$sub->monitorEvents('ns=0;i=2253', [    // Server node
-    'fields' => [
-        'EventId', 'EventType', 'SourceNode', 'SourceName',
-        'Time', 'ReceiveTime', 'LocalTime',
-        'Message', 'Severity',
-        'ConditionName', 'AckedState', 'ActiveState',
+$client->createEventMonitoredItem(
+    $sub->subscriptionId,
+    'ns=0;i=2253',                  // Server node
+    [
+        'EventId', 'EventType', 'SourceName',
+        'Time', 'Message', 'Severity',
     ],
-    'filter' => 'Severity > 500',
-]);
+    clientHandle: 100,
+);
 ```
 <!-- @endcode-block -->
 
-## Field reference
+The 4-arg shape of `createEventMonitoredItem` is
+`($subscriptionId, $nodeId, $selectFields, $clientHandle)`.
 
-`EventNotificationReceived`:
+## EventNotificationReceived — field reference
 
-| Field             | Type                  | Meaning                                 |
-| ----------------- | --------------------- | --------------------------------------- |
-| `connection`       | string                | Connection name                          |
-| `subscriptionId`   | int                   | Subscription ID                          |
-| `fields`           | array                 | Raw `{name → value}` map                |
-| `eventId`          | ?string               | `bin2hex(EventId)`                      |
-| `eventType`        | ?string               | NodeId of EventType                       |
-| `sourceNodeId`     | ?string               | Source NodeId                            |
-| `sourceName`       | ?string               | Source name                              |
-| `severity`         | ?int                  | 1-1000                                   |
-| `message`          | ?string               | Event message                            |
-| `time`             | `?DateTimeImmutable`   | Event time                                |
-| `isActive`         | ?bool                  | For alarms — active state                 |
-| `isAcked`          | ?bool                  | For alarms — acked state                  |
+`opcua-client/src/Event/EventNotificationReceived.php`:
+
+| Field              | Type                       | Meaning                                  |
+| ------------------ | -------------------------- | ---------------------------------------- |
+| `$client`          | `OpcUaClientInterface`     | The live client instance                  |
+| `$subscriptionId`  | int                        | Server subscription id                    |
+| `$sequenceNumber`  | int                        | Publish sequence number                   |
+| `$clientHandle`    | int                        | The handle you assigned                   |
+| `$eventFields`     | `array<string, mixed>`     | `{name => value}` map of select fields     |
+
+The select-field names you supplied to `createEventMonitoredItem`
+become the keys of `$eventFields`. Common keys:
+
+| Key              | Type / source                                |
+| ---------------- | -------------------------------------------- |
+| `EventId`        | `string` (binary, `bin2hex()` for log lines) |
+| `EventType`      | NodeId string                                 |
+| `SourceName`     | `string`                                      |
+| `Time`           | `DateTimeInterface` or string                  |
+| `Message`        | `LocalizedText` or string                      |
+| `Severity`       | `int` (1–1000)                                 |
+
+> `EventNotificationReceived` does **not** flatten event fields into
+> top-level properties — read them out of `$eventFields`.
 
 ## Listener — record alarms
 
@@ -70,7 +90,7 @@ $sub->monitorEvents('ns=0;i=2253', [    // Server node
 namespace App\EventListener;
 
 use App\Message\RecordAlarm as RecordAlarmMessage;
-use PhpOpcua\Client\Events\EventNotificationReceived;
+use PhpOpcua\Client\Event\EventNotificationReceived;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -81,16 +101,16 @@ final class RecordAlarm
     #[AsEventListener]
     public function __invoke(EventNotificationReceived $event): void
     {
+        $f = $event->eventFields;
+
         $this->bus->dispatch(new RecordAlarmMessage(
-            connection:  $event->connection,
-            eventId:     $event->eventId,
-            eventType:   $event->eventType,
-            source:      $event->sourceName,
-            severity:    $event->severity,
-            message:     $event->message,
-            occurredAt:  $event->time,
-            isActive:    $event->isActive,
-            isAcked:     $event->isAcked,
+            clientHandle: $event->clientHandle,
+            eventId:      isset($f['EventId']) ? bin2hex((string) $f['EventId']) : null,
+            eventType:    isset($f['EventType']) ? (string) $f['EventType'] : null,
+            source:       $f['SourceName'] ?? null,
+            severity:     isset($f['Severity']) ? (int) $f['Severity'] : null,
+            message:      (string) ($f['Message'] ?? ''),
+            occurredAt:   $f['Time'] ?? null,
         ));
     }
 }
@@ -101,6 +121,20 @@ Handler persists to `PlcAlarm` Doctrine entity — see
 [Recipes · Alarm routing](../recipes/alarm-routing.md).
 
 ## Severity-based routing via Notifier
+
+When you want a derived alarm event with structured fields (so you
+do not need to crack `$eventFields` open in every listener), listen
+on the alarm-specific class `AlarmActivated` instead — it carries
+typed fields:
+
+| `AlarmActivated` field | Type   | Meaning                |
+| ---------------------- | ------ | ---------------------- |
+| `$client`              | client | live client            |
+| `$subscriptionId`      | int    | subscription id         |
+| `$clientHandle`        | int    | handle                  |
+| `$sourceName`          | string | alarm source            |
+| `$severity`            | int    | 1–1000                  |
+| `$message`             | string | alarm message            |
 
 <!-- @code-block language="text" label="config/notifier.yaml" -->
 ```text
@@ -131,8 +165,6 @@ use Symfony\Component\Notifier\Notification\EmailNotificationInterface;
 use Symfony\Component\Notifier\Notification\Notification;
 use Symfony\Component\Notifier\Notification\SmsNotificationInterface;
 use Symfony\Component\Notifier\Recipient\RecipientInterface;
-use Symfony\Component\Mime\Email;
-use Symfony\Component\Notifier\Notification\ChatMessage as ChatMsgFromBuilder;
 
 final class PlcAlarmNotification extends Notification implements
     EmailNotificationInterface,
@@ -154,7 +186,7 @@ final class PlcAlarmNotification extends Notification implements
             $this->severity >= 900 => Notification::IMPORTANCE_URGENT,
             $this->severity >= 700 => Notification::IMPORTANCE_HIGH,
             $this->severity >= 400 => Notification::IMPORTANCE_MEDIUM,
-            default                  => Notification::IMPORTANCE_LOW,
+            default                => Notification::IMPORTANCE_LOW,
         };
     }
 
@@ -183,7 +215,7 @@ The listener:
 namespace App\EventListener;
 
 use App\Notification\PlcAlarmNotification;
-use PhpOpcua\Client\Events\AlarmActivated;
+use PhpOpcua\Client\Event\AlarmActivated;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Notifier\NotifierInterface;
 use Symfony\Component\Notifier\Recipient\Recipient;
@@ -195,13 +227,13 @@ final class RouteAlarmToOps
     #[AsEventListener]
     public function __invoke(AlarmActivated $event): void
     {
-        if (($event->severity ?? 0) < 400) return;
+        if ($event->severity < 400) return;
 
         $this->notifier->send(
             new PlcAlarmNotification(
-                source:   $event->sourceName ?? 'unknown',
-                severity: $event->severity ?? 0,
-                message:  $event->message ?? '',
+                source:   $event->sourceName,
+                severity: $event->severity,
+                message:  $event->message,
             ),
             new Recipient('ops@example.com', '+15551234567'),
         );
@@ -212,6 +244,24 @@ final class RouteAlarmToOps
 
 `Notifier::send()` consults the `channel_policy` and routes
 based on the notification's importance.
+
+## Limit alarms
+
+`LimitAlarmExceeded` is dispatched in addition to `AlarmActivated`
+when the alarm is a `LimitAlarmType` variant. It carries
+`$limitState` (`HighHigh`, `High`, `Low`, `LowLow`):
+
+```php
+use PhpOpcua\Client\Event\LimitAlarmExceeded;
+
+#[AsEventListener]
+public function __invoke(LimitAlarmExceeded $event): void
+{
+    if ($event->limitState === 'HighHigh') {
+        // stop the line
+    }
+}
+```
 
 ## Acknowledgement endpoint
 
@@ -247,24 +297,25 @@ final class AlarmAckController extends AbstractController
 ```
 <!-- @endcode-block -->
 
-`AlarmAcknowledgeService` calls the OPC UA method — see
+`AlarmAcknowledgeService` calls the OPC UA method via
+`OpcUaClientInterface::call()` — see
 [Operations · Method calls](../operations/method-calls.md).
 
 ## Mercure broadcast for alarms
 
 <!-- @code-block language="php" label="alarm broadcast" -->
 ```php
+use PhpOpcua\Client\Event\AlarmActivated;
+
 #[AsEventListener]
 public function __invoke(AlarmActivated $event): void
 {
     $this->hub->publish(new Update(
         topics: ['/plc/alarms'],
         data: json_encode([
-            'event_id' => $event->eventId,
             'source'   => $event->sourceName,
             'severity' => $event->severity,
             'message'  => $event->message,
-            'at'       => $event->time?->format('c'),
         ]),
         private: true,
     ));
@@ -278,19 +329,11 @@ updates in real time.
 ## Filtering — server-side beats client-side
 
 For a noisy plant emitting thousands of low-severity events,
-push the filter to the **server**:
-
-<!-- @code-block language="php" label="server-side filter" -->
-```php
-$sub->monitorEvents('ns=0;i=2253', [
-    'fields' => [/* ... */],
-    'filter' => "Severity > 500 AND EventType = 'ns=2;s=PlcAlarmType'",
-]);
-```
-<!-- @endcode-block -->
-
-Server-side filtering drops events before they hit the wire —
-your listener never sees them.
+push the filter to the **server** using an OPC UA event filter
+in the request payload (or in your subscription-declaration
+config). Filters drop events before they hit the wire —
+your listener never sees them. See `opcua-client` event-filter
+documentation for the supported predicates.
 
 ## Where to read next
 

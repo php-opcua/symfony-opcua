@@ -160,7 +160,6 @@ use App\Message\SamplePlc;
 use App\Repository\PlcUnitRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use PhpOpcua\Client\Exception\ConnectionException;
-use PhpOpcua\Client\Exception\InactiveSessionException;
 use PhpOpcua\SymfonyOpcua\OpcuaManager;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
@@ -188,12 +187,12 @@ final class SamplePlcHandler
                 as: "fleet:{$message->serial}",
             );
 
-            $builder = $client->readBuilder();
+            $builder = $client->readMulti(null);
             foreach ($message->nodeIds as $node) {
                 $builder->node($node);
             }
-            $results = $builder->executeMany();
-        } catch (ConnectionException | InactiveSessionException $e) {
+            $results = $builder->execute();
+        } catch (ConnectionException $e) {
             throw new RecoverableMessageHandlingException(
                 "PLC {$message->serial} unreachable", 0, $e,
             );

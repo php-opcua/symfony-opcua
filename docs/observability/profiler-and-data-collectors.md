@@ -144,10 +144,13 @@ final class RecordingClient implements OpcUaClientInterface
         private OpcuaDataCollector $collector,
     ) {}
 
-    public function read(\PhpOpcua\Client\Types\NodeId|string $nodeId, bool $refresh = false): DataValue
-    {
+    public function read(
+        \PhpOpcua\Client\Types\NodeId|string $nodeId,
+        int $attributeId = \PhpOpcua\Client\Types\AttributeId::Value,
+        bool $refresh = false,
+    ): DataValue {
         $start = microtime(true);
-        $dv = $this->inner->read($nodeId, $refresh);
+        $dv = $this->inner->read($nodeId, $attributeId, $refresh);
         $this->collector->record(
             'read',
             is_string($nodeId) ? $nodeId : (string) $nodeId,
@@ -168,7 +171,9 @@ final class RecordingClient implements OpcUaClientInterface
 <!-- @endcode-block -->
 
 For a full implementation, intercept `read`, `write`, `browse`,
-`callMethod`, and any other operation you want visible.
+`call`, and any other operation you want visible. Note that
+`read()` takes `(nodeId, attributeId, refresh)` — the 2nd
+parameter is the attribute id, not a boolean.
 
 ## The Twig template
 

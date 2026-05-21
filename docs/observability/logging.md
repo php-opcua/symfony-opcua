@@ -270,9 +270,10 @@ Listeners are **your** code. Be deliberate:
 #[AsEventListener]
 public function __invoke(DataChangeReceived $event): void
 {
-    // OK — node id, status, time. No value.
+    // OK — handle, subscription, status, time. No value.
     $this->logger->info('data change', [
-        'node'   => $event->nodeId,
+        'handle' => $event->clientHandle,
+        'sub'    => $event->subscriptionId,
         'status' => $event->dataValue->statusCode,
         'at'     => $event->dataValue->sourceTimestamp?->format('c'),
     ]);
