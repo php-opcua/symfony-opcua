@@ -6,10 +6,11 @@
 
 - Repository: https://github.com/php-opcua/symfony-opcua
 - Packagist: https://packagist.org/packages/php-opcua/symfony-opcua
+- Documentation: https://github.com/php-opcua/symfony-opcua/tree/master/docs (also at https://php-opcua.com)
 - License: MIT
 - PHP: >= 8.2
 - Symfony: 7.3, 7.4, 8.0+
-- Dependencies: php-opcua/opcua-client ^4.1.1, php-opcua/opcua-session-manager ^4.1, psr/event-dispatcher ^1.0, symfony/framework-bundle, symfony/console, symfony/dependency-injection, symfony/config, symfony/cache
+- Dependencies: php-opcua/opcua-client ^4.4.0, php-opcua/opcua-session-manager ^4.4.0, psr/event-dispatcher ^1.0, symfony/framework-bundle ^7.3|^8.0, symfony/console ^7.3|^8.0, symfony/dependency-injection ^7.3|^8.0, symfony/config ^7.3|^8.0, symfony/cache ^7.3|^8.0
 
 ## Architecture
 
@@ -166,9 +167,25 @@ The `OpcUaClientInterface` alias is a factory-based service definition that call
 
 ### Proxied Methods (via __call to default connection)
 
-All OpcUaClientInterface methods are proxied: read, readMulti, write, writeMulti, browse, browseAll, browseRecursive, browseWithContinuation, browseNext, resolveNodeId, translateBrowsePaths, call, createSubscription, createMonitoredItems, createEventMonitoredItem, modifyMonitoredItems, setTriggering, deleteMonitoredItems, deleteSubscription, publish, transferSubscriptions, republish, historyReadRaw, historyReadProcessed, historyReadAtTime, getEndpoints, discoverDataTypes, trustCertificate, untrustCertificate, connect, disconnect, reconnect, isConnected, getConnectionState, getTimeout, getAutoRetry, getBatchSize, getServerMaxNodesPerRead, getServerMaxNodesPerWrite, getDefaultBrowseMaxDepth, getLogger, getCache, invalidateCache, flushCache, getExtensionObjectRepository.
+All OpcUaClientInterface methods are reachable on the client returned by `$opcuaManager->connect()`. The set inherited from `opcua-client` v4.4.0:
 
-Note: In v4, OpcUaClientInterface no longer exposes setter methods (setTimeout, setAutoRetry, setBatchSize, setDefaultBrowseMaxDepth, setLogger, setCache). These are configured at build time via ClientBuilder or through the YAML config.
+- Read: `read`, `readMulti`
+- Write: `write`, `writeMulti`
+- Browse: `browse`, `browseAll`, `browseRecursive`, `browseWithContinuation`, `browseNext`, `resolveNodeId`, `translateBrowsePaths`
+- Method calls: `call`
+- Subscriptions: `createSubscription`, `createMonitoredItems`, `createEventMonitoredItem`, `modifyMonitoredItems`, `setTriggering`, `deleteMonitoredItems`, `deleteSubscription`, `publish`, `transferSubscriptions`, `republish`
+- History read: `historyReadRaw`, `historyReadProcessed`, `historyReadAtTime`
+- **History update (v4.4 — Part 11 §6.9)**: `historyInsertData`, `historyReplaceData`, `historyUpdateData`, `historyDeleteRawModified`, `historyDeleteAtTime`, `historyInsertEvent`, `historyReplaceEvent`, `historyUpdateEvent`, `historyDeleteEvent`
+- **File transfer (v4.4 — Part 5 §C.2+C.3)**: `openFile`, `closeFile`, `readFile`, `writeFile`, `getFilePosition`, `setFilePosition`, `createDirectory`, `createFileInDirectory`, `deleteFileSystemObject`, `moveOrCopyFileSystemObject`
+- **Aggregates (v4.4 — Part 13)**: `aggregate`, `historyAggregate`
+- Discovery: `getEndpoints`, `discoverDataTypes`, `getExtensionObjectRepository`
+- Trust: `trustCertificate`, `untrustCertificate`
+- State: `connect`, `disconnect`, `reconnect`, `isConnected`, `getConnectionState`, `getTimeout`, `getAutoRetry`, `getBatchSize`, `getServerMaxNodesPerRead`, `getServerMaxNodesPerWrite`, `getDefaultBrowseMaxDepth`
+- Cache/log: `getLogger`, `getCache`, `invalidateCache`, `flushCache`
+
+Note: In v4, `OpcUaClientInterface` no longer exposes setter methods (`setTimeout`, `setAutoRetry`, `setBatchSize`, `setDefaultBrowseMaxDepth`, `setLogger`, `setCache`). These are configured at build time via `ClientBuilder` or through the YAML config.
+
+Daemon ↔ application version skew: a v4.4 application against a v4.3 daemon raises `BadMethodCallException` when it calls any of the 21 new methods. Upgrade order: daemon first.
 
 ## Bundle Class (PhpOpcuaSymfonyOpcuaBundle)
 
@@ -386,19 +403,26 @@ Throws UntrustedCertificateException when a server presents a certificate not in
 
 ## PSR-14 Events
 
-47 events dispatched via Symfony's event dispatcher, covering:
-- Connection lifecycle (connecting, connected, disconnecting, disconnected, reconnecting)
-- Read/write operations (reading, read, writing, written)
-- Browse operations (browsing, browsed)
-- Subscriptions (creating, created, deleting, deleted, publishing, published)
-- Monitored items (creating, created, modifying, modified, deleting, deleted, triggering, triggered)
-- Method calls (calling, called)
-- History reads (reading, read)
-- Discovery (discovering, discovered)
-- Trust store (trusting, trusted, untrusting, untrusted)
-- Errors (operation-specific error events)
+56 events dispatched via Symfony's event dispatcher. All events are immutable `final readonly` DTOs in `PhpOpcua\Client\Event\*`.
 
-All events are immutable DTOs. Register listeners via `#[AsEventListener]` attribute:
+Coverage:
+- Connection lifecycle: ClientConnecting, ClientConnected, ClientDisconnecting, ClientDisconnected, ClientReconnecting, ConnectionFailed
+- Secure channel / session: SecureChannelOpened, SecureChannelClosed, SessionCreated, SessionActivated, SessionClosed
+- Read/write: NodeValueRead, NodeValueWritten, NodeValueWriteFailed, WriteTypeDetecting, WriteTypeDetected
+- Browse: NodeBrowsed
+- Subscriptions: SubscriptionCreated, SubscriptionDeleted, SubscriptionKeepAlive, SubscriptionTransferred, PublishResponseReceived
+- Monitored items: MonitoredItemCreated, MonitoredItemModified, MonitoredItemDeleted, TriggeringConfigured
+- Notifications: DataChangeReceived, EventNotificationReceived
+- Alarms (Part 9): AlarmEventReceived, AlarmActivated, AlarmDeactivated, AlarmAcknowledged, AlarmConfirmed, AlarmShelved, AlarmSeverityChanged, LimitAlarmExceeded, OffNormalAlarmTriggered
+- History: HistoryDataDeleted, HistoryDataUpdated, HistoryEventDeleted, HistoryEventUpdated
+- File transfer (v4.4): FileOpened, FileClosed, FileBytesRead, FileBytesWritten
+- Aggregates (v4.4, Part 13): AggregateComputed
+- Discovery: DataTypesDiscovered
+- Cache: CacheHit, CacheMiss
+- Retry: RetryAttempt, RetryExhausted
+- Trust store: ServerCertificateAutoAccepted, ServerCertificateManuallyTrusted, ServerCertificateRejected, ServerCertificateRemoved, ServerCertificateTrusted
+
+Register listeners via `#[AsEventListener]` attribute:
 
 ```php
 use PhpOpcua\Client\Event\Connected;
@@ -555,7 +579,7 @@ self::getContainer()->set(OpcUaClientInterface::class, $mock);
 
 ## Testing
 
-3 unit test files (OpcuaManagerTest, SessionCommandTest, BundleTest, ConfigurationTest), 8 integration test files. Uses Pest PHP. Integration tests require uanetstandard-test-suite Docker containers.
+5 unit test files (BundleTest, ConfigurationTest, OpcuaManagerTest, OpcuaManagerLoggerTest, SessionCommandTest — ~166 `it()` blocks) + 9 integration test files (BrowseTest, ConnectionStateTest, ConnectionTest, ErrorHandlingTest, MethodCallTest, ReadTest, StringNodeIdTest, SubscriptionTest, WriteTest — ~59 `it()` blocks). Uses Pest PHP. Integration tests require `uanetstandard-test-suite@v1.5.0` Docker containers (HTTPS Binary on `:4852`, Security Key Service on `:4851`, ECC NIST/Brainpool on `:4848`/`:4849`, open62541 historizing on `:24842`).
 
 ```bash
 ./vendor/bin/pest tests/Unit/

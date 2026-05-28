@@ -1,5 +1,36 @@
 # Changelog
 
+## [4.4.0] - TBD
+
+Lock-step release with `php-opcua/opcua-client` v4.4.0 and `php-opcua/opcua-session-manager` v4.4.0. The Symfony bundle is a thin DI wrapper over the core client — `OpcuaManager::connect()` returns the underlying `OpcUaClientInterface` directly, so every method the core added in v4.4 is reachable immediately without bundle-side changes.
+
+### Changed
+
+- Bumped `php-opcua/opcua-client` `^4.3.0` → `^4.4.0`.
+- Bumped `php-opcua/opcua-session-manager` `^4.3.1` → `^4.4.0`.
+- Bumped CI test-server suite from `uanetstandard-test-suite@v1.1.0` to `@v1.5.0` (adds HTTPS Binary on `:4852`, the Security Key Service on `:4851`, ECC NIST / Brainpool servers on `:4848` / `:4849`, and the open62541-backed `historizing` server on `:24842` that the new HistoryUpdate integration tests target).
+
+### Inherited from `opcua-client` v4.4.0
+
+Available immediately through every `OpcUaClientInterface` instance returned by `OpcuaManager::connect()` — no bundle code change required:
+
+- **`HistoryUpdate`** — 9 new methods on `OpcUaClientInterface` covering Insert / Replace / Update / Remove for both data and event timeseries (Part 11 §6.9). Reachable as `$client->historyInsertData(...)`, `$client->historyReplaceData(...)`, etc.
+- **`FileTransferModule`** — OPC UA Part 5 file transfer service set (Open / Read / Write / Close / GetPosition / SetPosition on `FileType` nodes plus `FileDirectoryType` helpers). Reachable as `$client->openFile(...)`, `$client->createDirectory(...)`, etc.
+- **`AggregateModule`** — client-side Part 13 aggregate computation (`Interpolate`, `Minimum`, `Maximum`, `Average`, `Count`) on a raw `DataValue[]` buffer. Reachable as `$client->aggregate(...)` / `$client->historyAggregate(...)` (the core exposes these via `Client::__call()`).
+- **`ClientTransportInterface`** — wire transport became pluggable. Companion packages `opcua-client-ext-reverse-connect` and `opcua-client-ext-transport-https` plug into the same seam. The bundle constructs its `Client` instances with the default TCP transport — wiring an alternative transport is out of scope for v4.4.0 and is tracked for a future release.
+- **5 new PSR-14 events** (`HistoryDataUpdated`, `HistoryDataDeleted`, `HistoryEventUpdated`, `HistoryEventDeleted`, `AggregateComputed`) plus **4 new File Transfer events** (`FileOpened`, `FileClosed`, `FileBytesRead`, `FileBytesWritten`). Reachable through any Symfony `EventDispatcherInterface` you wire into the bundle's `event_dispatcher` config key.
+
+### Inherited from `opcua-session-manager` v4.4.0
+
+When `session_manager.socket_path` resolves to a running daemon, the bundle hands out `ManagedClient` instances. `ManagedClient` in v4.4.0 surfaces 21 explicit typed wrappers around the new core methods, so IDE autocomplete and static analysis see them the same way they see `read` / `write` / `browse`.
+
+### Compatibility
+
+- **No application-side changes required.** Existing code calling methods on the client returned by `OpcuaManager::connect()` keeps working unchanged. The new methods are purely additive.
+- **No bundle code changes.** `OpcuaServiceProvider`, `OpcuaExtension`, `Configuration`, and the compiler pass are unchanged. The config schema is unchanged.
+- **No DI changes.** Service IDs and aliases are the same as v4.3.
+- **Daemon ↔ application version skew.** A v4.4 application against a v4.3 daemon raises `BadMethodCallException` from the IPC layer when the application calls one of the 21 new methods — the older daemon's `describe` does not advertise them. Upgrade order: daemon first.
+
 ## [4.3.0] - 2026-05-15
 
 ### Added

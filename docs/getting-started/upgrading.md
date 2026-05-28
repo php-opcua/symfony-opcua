@@ -1,6 +1,6 @@
 ---
 eyebrow: 'Docs · Getting started'
-lede:    'Symfony / PHP minimums, BC policy, and the v4.3 cache-flush note. Everything you need to track the upstream library bumps without breaking your app.'
+lede:    'Symfony / PHP minimums, BC policy, the v4.3 cache-flush note, and the v4.4 additive surface (HistoryUpdate, FileTransfer, Aggregate). Track the upstream library bumps without breaking your app.'
 
 see_also:
   - { href: '../reference/opcua-manager-api.md',   meta: '5 min' }
@@ -14,7 +14,7 @@ next: { label: 'Bundle YAML',              href: '../configuration/bundle-yaml.m
 # Upgrading
 
 The bundle versions in **lockstep** with `opcua-client` and
-`opcua-session-manager`. A `v4.3.x` bundle uses `^4.3.x` of both
+`opcua-session-manager`. A `v4.4.x` bundle uses `^4.4.x` of both
 upstream packages.
 
 ## Composer constraint
@@ -23,7 +23,7 @@ In your project's `composer.json`:
 
 <!-- @code-block language="text" label="composer.json" -->
 ```text
-"php-opcua/symfony-opcua": "^4.3"
+"php-opcua/symfony-opcua": "^4.4"
 ```
 <!-- @endcode-block -->
 
@@ -49,14 +49,65 @@ usually suffices.
 | Bundle version   | Symfony support (per `composer.json`)          |
 | ---------------- | ---------------------------------------------- |
 | `^4.1`, `^4.2`    | 6.4 LTS, 7.x                                   |
-| `^4.3` (current)  | **7.3+ or 8.x** (`^7.3\|^8.0`)                  |
+| `^4.3`            | 7.3+ or 8.x (`^7.3\|^8.0`)                      |
+| `^4.4` (current)  | **7.3+ or 8.x** (`^7.3\|^8.0`)                  |
 
-Note: `^4.3` raised the Symfony floor — Symfony 6.4 LTS is **not**
-supported on the current release. Stay on `^4.2` if you need 6.4
-LTS compatibility.
+Note: the Symfony floor has stayed at 7.3 since `^4.3` — Symfony 6.4
+LTS is **not** supported on the current release. Stay on `^4.2` if
+you need 6.4 LTS compatibility.
 
 PHP 8.2 is the minimum across the entire 4.x line. PHP 8.3 / 8.4
 work transparently.
+
+## v4.3 → v4.4 — what to do
+
+For most apps: **one step**. v4.4 is a pure additive release —
+the wire protocol, the cache codec, the config schema, and the
+bundle services are all unchanged. Three new module surfaces ride
+into the client your code already uses: HistoryUpdate (9 methods,
+Part 11), File Transfer (10 methods, Part 5), Aggregate (2 methods,
+Part 13).
+
+### Bump and clear container cache
+
+<!-- @code-block language="bash" label="terminal" -->
+```bash
+composer require php-opcua/symfony-opcua:^4.4
+php bin/console cache:clear
+```
+<!-- @endcode-block -->
+
+No persistent cache flush needed — the OPC UA wire-cache codec did
+not change between v4.3 and v4.4. v4.3-era entries decode cleanly.
+
+### Use the new methods (optional)
+
+The bundle exposes the client unchanged through autowiring:
+
+<!-- @code-block language="php" label="src/Controller/HistorianController.php" -->
+```php
+use PhpOpcua\Client\OpcUaClientInterface;
+use PhpOpcua\Client\Types\BuiltinType;
+use PhpOpcua\Client\Types\DataValue;
+
+public function backfill(OpcUaClientInterface $client): Response
+{
+    // v4.4 — backfill historical samples
+    $statuses = $client->historyInsertData('ns=2;s=Sensors/Temp', [
+        DataValue::of(22.1, BuiltinType::Double)->withSourceTimestamp($t1),
+        DataValue::of(22.3, BuiltinType::Double)->withSourceTimestamp($t2),
+    ]);
+    // ...
+}
+```
+<!-- @endcode-block -->
+
+If you run the bundled session manager (any value other than
+`null` for `session_manager.socket_path`), **upgrade the daemon
+first**. A 4.4 application talking to a 4.3 daemon raises
+`BadMethodCallException` from the IPC layer when the application
+calls one of the 21 new methods — the older daemon's `describe`
+response does not advertise them.
 
 ## v4.2 → v4.3 — what to do
 
