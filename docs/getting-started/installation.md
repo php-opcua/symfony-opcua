@@ -18,7 +18,7 @@ next: { label: 'Quick start',  href: './quick-start.md' }
 | Dependency        | Minimum                                                    |
 | ----------------- | ---------------------------------------------------------- |
 | PHP               | 8.2                                                        |
-| Symfony framework | 7.3+ or 8.x (`composer.json` requires `^7.3\|^8.0`)         |
+| Symfony framework | 7.4+ or 8.x (`composer.json` requires `^7.4\|^8.0`)         |
 | Extensions        | `ext-openssl`, `ext-sockets`                                |
 | Optional          | `monolog-bundle` (auto-channel routing), `symfony/cache`   |
 

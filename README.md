@@ -13,7 +13,7 @@
   <a href="https://codecov.io/gh/php-opcua/symfony-opcua"><img src="https://img.shields.io/codecov/c/github/php-opcua/symfony-opcua?style=flat-square&logo=codecov" alt="Coverage"></a>
   <a href="https://packagist.org/packages/php-opcua/symfony-opcua"><img src="https://img.shields.io/packagist/v/php-opcua/symfony-opcua?style=flat-square&label=packagist" alt="Latest Version"></a>
   <a href="https://packagist.org/packages/php-opcua/symfony-opcua"><img src="https://img.shields.io/packagist/php-v/php-opcua/symfony-opcua?style=flat-square" alt="PHP Version"></a>
-  <img src="https://img.shields.io/badge/symfony-7.3%20|%207.4%20|%208.0-black?style=flat-square&logo=symfony" alt="Symfony Version">
+  <img src="https://img.shields.io/badge/symfony-7.4%20|%208.0-black?style=flat-square&logo=symfony" alt="Symfony Version">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/php-opcua/symfony-opcua?style=flat-square" alt="License"></a>
 </p>
 
@@ -50,7 +50,7 @@ Symfony integration for [OPC UA](https://opcfoundation.org/about/opc-technologie
 
 The underlying [opcua-client](https://github.com/php-opcua/opcua-client) is integration-tested against **[UA-.NETStandard](https://github.com/OPCFoundation/UA-.NETStandard)** — the **reference implementation** maintained by the OPC Foundation, the organization that defines the OPC UA specification. This is the same stack used by major industrial vendors to certify their products.
 
-This Symfony bundle is additionally integration-tested via [uanetstandard-test-suite](https://github.com/php-opcua/uanetstandard-test-suite) in both direct and managed (daemon) modes, ensuring full compatibility across all connection strategies. Like [opcua-client](https://github.com/php-opcua/opcua-client) and [opcua-session-manager](https://github.com/php-opcua/opcua-session-manager), unit tests run cross-OS — **Linux, macOS, and Windows** across PHP 8.2–8.5 × Symfony 7.3 / 7.4 / 8.0 — on every push. Integration tests stay on Linux (Docker-hosted OPC UA servers).
+This Symfony bundle is additionally integration-tested via [uanetstandard-test-suite](https://github.com/php-opcua/uanetstandard-test-suite) in both direct and managed (daemon) modes, ensuring full compatibility across all connection strategies. Like [opcua-client](https://github.com/php-opcua/opcua-client) and [opcua-session-manager](https://github.com/php-opcua/opcua-session-manager), unit tests run cross-OS — **Linux, macOS, and Windows** across PHP 8.2–8.5 × Symfony 7.4 / 8.0 — on every push. Integration tests stay on Linux (Docker-hosted OPC UA servers).
 
 </td>
 </tr>
@@ -81,9 +81,9 @@ Under `php_opcua_symfony_opcua.session_manager.socket_path` you can set either a
 |---|---|
 | PHP | >= 8.2 |
 | ext-openssl | * |
-| Symfony | 7.3, 7.4, 8.0+ |
+| Symfony | 7.4, 8.0+ |
 
-> **Symfony 6.4 / 7.0 / 7.1 / 7.2:** the bundle source code is compatible with these versions and will install correctly, but they are **not tested in CI** due to a transitive dependency constraint in Pest 3. If you use one of these versions and encounter any issue, please [open a bug report](https://github.com/php-opcua/symfony-opcua/issues/new?template=bug_report.md) — we will evaluate and fix on a case-by-case basis. See [ROADMAP.md](ROADMAP.md#ci-testing-on-symfony-64--70--71--72) for the full rationale.
+> **Symfony 7.3 and earlier:** Symfony 7.3 reached end of life and no longer receives security fixes ([PKSA-z7t6-zt6p-wtng](https://packagist.org/security-advisories/PKSA-z7t6-zt6p-wtng)), so the `composer.json` floor was raised to `^7.4|^8.0` and 7.3 was dropped from CI. Symfony 6.4 / 7.0 / 7.1 / 7.2 were never tested in CI either. These versions are unsupported; please upgrade to a maintained release.
 
 ## Quick Start
 

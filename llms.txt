@@ -202,7 +202,7 @@ FileTrustStore manages trusted/rejected server certificates on disk. Configured 
 
 - PHP >= 8.2
 - ext-openssl
-- Symfony 7.3, 7.4, or 8.0+
+- Symfony 7.4 or 8.0+
 
 ## License
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## [4.4.0] - TBD
+## [4.4.0] - 2026-06-08
 
 Lock-step release with `php-opcua/opcua-client` v4.4.0 and `php-opcua/opcua-session-manager` v4.4.0. The Symfony bundle is a thin DI wrapper over the core client — `OpcuaManager::connect()` returns the underlying `OpcUaClientInterface` directly, so every method the core added in v4.4 is reachable immediately without bundle-side changes.
 
@@ -9,6 +9,10 @@ Lock-step release with `php-opcua/opcua-client` v4.4.0 and `php-opcua/opcua-sess
 - Bumped `php-opcua/opcua-client` `^4.3.0` → `^4.4.0`.
 - Bumped `php-opcua/opcua-session-manager` `^4.3.1` → `^4.4.0`.
 - Bumped CI test-server suite from `uanetstandard-test-suite@v1.1.0` to `@v1.5.0` (adds HTTPS Binary on `:4852`, the Security Key Service on `:4851`, ECC NIST / Brainpool servers on `:4848` / `:4849`, and the open62541-backed `historizing` server on `:24842` that the new HistoryUpdate integration tests target).
+
+### Removed
+
+- **Dropped Symfony 7.3 support.** The Symfony constraint was raised from `^7.3|^8.0` to `^7.4|^8.0` across every `symfony/*` requirement (runtime and `require-dev`), and `7.3.*` was removed from the CI `unit` and `integration` matrices (now `7.4.*` / `8.0.*`). The reason is that Symfony 7.3 reached end of life and no longer receives security fixes — see [PKSA-z7t6-zt6p-wtng](https://packagist.org/security-advisories/PKSA-z7t6-zt6p-wtng). Keeping a constraint that resolves to an unmaintained Symfony release would expose downstream applications to unpatched advisories. Badges, READMEs, the docs site, the `llms*.txt` digests, and the AI skill metadata were updated to reflect the 7.4 floor. **Action required:** applications still on Symfony 7.3 must upgrade to 7.4 or 8.x before taking this release.
 
 ### Inherited from `opcua-client` v4.4.0
 

@@ -39,15 +39,15 @@ This package uses Symfony's cache pools (wrapped as PSR-16 via `Psr16Cache`) and
 
 OPC UA data is real-time process data, not relational data. Mapping it to Doctrine entities would create a misleading abstraction. If you need to persist OPC UA values to a database, read the values and store them yourself — the two concerns should remain separate.
 
-### CI testing on Symfony 6.4 / 7.0 / 7.1 / 7.2
+### CI testing on Symfony 6.4 / 7.0 / 7.1 / 7.2 / 7.3
 
-The CI matrix tests against **Symfony 7.3+** only. The bundle source code does not use any API introduced after Symfony 6.4 and should work on older versions, but **we do not test or guarantee stability on Symfony < 7.3**.
+The CI matrix tests against **Symfony 7.4+** only, and `composer.json` requires `^7.4|^8.0`. The bundle source code does not use any API introduced after Symfony 6.4 and may work on older versions, but **we do not test or guarantee stability on Symfony < 7.4**.
 
-The reason is a transitive dependency constraint: [Pest 3](https://pestphp.com) depends on `nunomaduro/collision` ^8.x, which requires `symfony/console ^7.1.3` as an absolute minimum. In practice, current Pest 3 releases resolve only with `symfony/console ^7.3` due to further constraints in `brianium/paratest`. This is an ecosystem-wide limitation — every PHP package that uses Pest 3 for testing faces the same floor.
+**Symfony 7.3 was dropped in the 4.4 line** because it reached end of life and no longer receives security fixes ([PKSA-z7t6-zt6p-wtng](https://packagist.org/security-advisories/PKSA-z7t6-zt6p-wtng)). Shipping a constraint that allows an unmaintained Symfony release would expose downstream applications to unpatched advisories, so the floor was raised to 7.4.
 
-Since the entire `php-opcua` ecosystem (`opcua-client`, `opcua-session-manager`, `laravel-opcua`) standardizes on Pest 3, switching to PHPUnit or downgrading to Pest 2 solely to run CI on older Symfony versions would break ecosystem consistency for marginal benefit.
+For Symfony 7.2 and earlier there is an additional transitive constraint: [Pest 3](https://pestphp.com) depends on `nunomaduro/collision` ^8.x, which requires `symfony/console ^7.1.3` as an absolute minimum. In practice, current Pest 3 releases resolve only with `symfony/console ^7.3` due to further constraints in `brianium/paratest`. This is an ecosystem-wide limitation — every PHP package that uses Pest 3 for testing faces the same floor. Since the entire `php-opcua` ecosystem (`opcua-client`, `opcua-session-manager`, `laravel-opcua`) standardizes on Pest 3, switching to PHPUnit or downgrading to Pest 2 solely to run CI on older Symfony versions would break ecosystem consistency for marginal benefit.
 
-**If you use Symfony 6.4 / 7.0 / 7.1 / 7.2:** the bundle will likely install and work correctly (`pestphp/pest` is a `require-dev` dependency and does not affect your project). However, these configurations are untested and unsupported — if you encounter an issue, please report it and we will evaluate on a case-by-case basis.
+**If you are still on Symfony 7.3 or earlier:** upgrade to a maintained release (7.4 or 8.x). These versions are untested and unsupported.
 
 ### WebSocket / Mercure Broadcasting of OPC UA Subscriptions
 
