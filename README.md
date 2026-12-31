@@ -81,9 +81,9 @@ Under `php_opcua_symfony_opcua.session_manager.socket_path` you can set either a
 |---|---|
 | PHP | >= 8.2 |
 | ext-openssl | * |
-| Symfony | 7.4, 8.0+ |
+| Symfony | 7.4, 8.1+ |
 
-> **Symfony 7.3 and earlier:** Symfony 7.3 reached end of life and no longer receives security fixes ([PKSA-z7t6-zt6p-wtng](https://packagist.org/security-advisories/PKSA-z7t6-zt6p-wtng)), so the `composer.json` floor was raised to `^7.4|^8.0` and 7.3 was dropped from CI. Symfony 6.4 / 7.0 / 7.1 / 7.2 were never tested in CI either. These versions are unsupported; please upgrade to a maintained release.
+> **Symfony 7.3 and earlier:** Symfony 7.3 reached end of life and no longer receives security fixes ([PKSA-z7t6-zt6p-wtng](https://packagist.org/security-advisories/PKSA-z7t6-zt6p-wtng)), so the `composer.json` floor was raised to 7.4 and 7.3 was dropped from CI. Symfony 8.0 is excluded for the same reason: the constraint is `^7.4|^8.1`. Symfony 6.4 / 7.0 / 7.1 / 7.2 were never tested in CI either. These versions are unsupported; please upgrade to a maintained release.
 
 ## Quick Start
 

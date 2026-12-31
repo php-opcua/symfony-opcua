@@ -50,7 +50,8 @@ usually suffices.
 | ---------------- | ---------------------------------------------- |
 | `^4.1`, `^4.2`    | 6.4 LTS, 7.x                                   |
 | `^4.3`            | 7.3+ or 8.x (`^7.3\|^8.0`)                      |
-| `^4.4`, `^4.7` (current) | **7.4+ or 8.x** (`^7.4\|^8.0`)                  |
+| `4.4` to `4.7.0`  | 7.4 or 8.x (`^7.4\|^8.0`)                       |
+| `^4.7.1` (current) | **7.4 or 8.1+** (`^7.4\|^8.1`)                 |
 
 Note: the Symfony floor was raised from 7.3 to **7.4** in
 4.4. Symfony 7.3 reached end of life and no longer receives
@@ -60,8 +61,8 @@ so it was dropped from the constraint and CI. Symfony 6.4 LTS is also
 6.4 LTS compatibility.
 
 PHP 8.2 is the minimum across the entire 4.x line. Symfony 8.x
-needs PHP 8.4. Composer refuses to install Symfony 8.0, which is no longer
-maintained and has open security advisories: use 8.1 or later.
+needs PHP 8.4. Symfony 8.0 is no longer maintained and has open security
+advisories, so 4.7.1 excludes it: use 8.1 or later.
 
 ## v4.4 → v4.7 — what to do
 
@@ -233,7 +234,7 @@ keep running the pre-upgrade code until the next deploy.
 The bundle's CI matrix runs against:
 
 - PHP 8.2, 8.3, 8.4, 8.5 (release candidates)
-- Symfony 7.4, 7.x current, 8.x current
+- Symfony 7.4, 8.1, 8.2
 - Ubuntu, macOS, Windows
 
 A version combination outside this matrix may work but isn't

@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.7.1] - 2026-12-31
+
+### Changed
+
+- **Dropped Symfony 8.0.** The constraint of every `symfony/*` requirement goes from `^7.4|^8.0` to `^7.4|^8.1`. Symfony 8.0 is no longer maintained and has open security advisories, for which Composer already refuses to install it. Applications on Symfony 8.0 must upgrade to 8.1 or later. Nothing changes on Symfony 7.4.
+
 ## [4.7.0] - 2026-12-31
 
 Aligned with `php-opcua/opcua-client` v4.7 and `php-opcua/opcua-session-manager` v4.7. The security fixes of both apply to this package: **restart the daemon after the upgrade.**

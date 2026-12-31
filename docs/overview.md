@@ -29,8 +29,8 @@ already use:
 - **`php bin/console opcua:session`** — Symfony Console command
   for the session-manager daemon.
 
-The package targets **Symfony 7.4+ and 8.x** (the
-`composer.json` constraint is `^7.4|^8.0`). Everything autowires
+The package targets **Symfony 7.4 and 8.1+** (the
+`composer.json` constraint is `^7.4|^8.1`). Everything autowires
 by default; nothing requires manual service definitions.
 
 ## What this looks like in a controller
