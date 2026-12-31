@@ -60,8 +60,8 @@ $client = MockClient::create();
 $client->onRead('ns=2;s=Speed', fn() => DataValue::ofDouble(75.0));
 $client->onRead('ns=2;s=Temperature', fn() => DataValue::ofDouble(22.5));
 
-// Writes — capture for assertion, optional success/fail
-$client->onWrite('ns=2;s=Setpoint', fn(mixed $value) => true);
+// Writes — return the status code, 0 = Good
+$client->onWrite('ns=2;s=Setpoint', fn(mixed $value) => 0);
 
 // Browse — return a fixture set
 $client->onBrowse('ns=2;s=Folder', fn() => [
@@ -71,7 +71,7 @@ $client->onBrowse('ns=2;s=Folder', fn() => [
 
 // Method calls
 $client->onCall('ns=2;s=Recipe', 'ns=2;s=Recipe.Load',
-    fn(array $inputs) => [0, [true]]);
+    fn(array $inputs) => new CallResult(0, [], [new Variant(BuiltinType::Boolean, true)]));
 ```
 <!-- @endcode-block -->
 
@@ -85,7 +85,7 @@ $client->onRead('ns=2;s=Speed', function () {
     throw new ConnectionException('Network unreachable');
 });
 
-$client->onWrite('ns=2;s=Setpoint', fn() => false);   // raises ServiceException
+$client->onWrite('ns=2;s=Setpoint', fn() => StatusCode::BadNotWritable);   // write() returns the code
 ```
 <!-- @endcode-block -->
 
@@ -127,7 +127,7 @@ $dispatcher->dispatch($event);
 <!-- @code-block language="php" label="recording" -->
 ```php
 $client->callCount('read');             // int
-$client->getCallsFor('write');          // each call's args
+$client->getCallsFor('write');          // each call: ['method' => ..., 'args' => [...]]
 $client->resetCalls();                  // start fresh
 ```
 <!-- @endcode-block -->
@@ -138,18 +138,14 @@ In a test:
 ```php
 it('reads speed before writing setpoint', function () {
     $client = MockClient::create()
-        ->onRead(function (string|\PhpOpcua\Client\Types\NodeId $nodeId) {
-            if ((string) $nodeId === 'ns=2;s=Speed') {
-                return DataValue::ofDouble(70.0);
-            }
-        })
-        ->onWrite(fn() => 0);
+        ->onRead('ns=2;s=Speed', fn() => DataValue::ofDouble(70.0))
+        ->onWrite('ns=2;s=Setpoint', fn() => 0);
 
     (new \App\Service\RecipeService($client))->bumpSetpoint();
 
     expect($client->callCount('read'))->toBe(1);
     expect($client->callCount('write'))->toBe(1);
-    $writeArgs = $client->getCallsFor('write')[0];
+    $writeArgs = $client->getCallsFor('write')[0]['args'];
     expect((string) $writeArgs[0])->toBe('ns=2;s=Setpoint');
 });
 ```

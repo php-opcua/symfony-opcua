@@ -97,7 +97,7 @@ php_opcua_symfony_opcua:
         timeout:           600
         cleanup_interval:  30
         max_sessions:      100
-        auth_token:        '%env(secret:OPCUA_AUTH_TOKEN)%'
+        auth_token:        '%env(OPCUA_AUTH_TOKEN)%'
         log_channel:       opcua
         cache_pool:        cache.redis
         auto_publish:      true

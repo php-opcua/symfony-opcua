@@ -101,7 +101,7 @@ channels](#per-connection-channels) below.
 | --------- | --------------------------------------------------- | ------------------------------------------------ |
 | `debug`   | Per-call detail (with `APP_DEBUG=1`)                 | "Calling read for nodeId='ns=2;s=Speed'"          |
 | `info`    | Connection lifecycle, daemon state changes           | "Connection plc-line-a opened"                   |
-| `notice`  | Recoverable degradation (managed → direct fallback)  | "Daemon unreachable, falling back to direct"     |
+| `notice`  | Recoverable degradation (managed → direct fallback)  | "The OPC UA session manager does not answer on …: using direct connections" |
 | `warning` | Transient failures with auto-recovery                | "Read retry 2/3 for ns=2;s=Speed"                |
 | `error`   | Failed operations surfaced as exceptions             | "Write rejected: Bad_TypeMismatch"               |
 | `critical` | Failed-state daemon, lost subscriptions             | "Daemon publish loop stuck"                      |

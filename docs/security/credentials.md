@@ -32,7 +32,7 @@ php_opcua_symfony_opcua:
     connections:
         default:
             username: '%env(OPCUA_USERNAME)%'
-            password: '%env(secret:OPCUA_PASSWORD)%'
+            password: '%env(OPCUA_PASSWORD)%'
 ```
 <!-- @endcode-block -->
 
@@ -98,11 +98,12 @@ php_opcua_symfony_opcua:
     connections:
         default:
             username: '%env(OPCUA_USERNAME)%'
-            password: '%env(secret:OPCUA_PASSWORD)%'
+            password: '%env(OPCUA_PASSWORD)%'
 ```
 <!-- @endcode-block -->
 
-The `secret:` processor consults the vault first.
+A secret is read like any other variable. A variable with the same name
+in the environment or in a `.env` file takes precedence over the vault.
 
 See the [Symfony secrets documentation](https://symfony.com/doc/current/configuration/secrets.html).
 
@@ -179,8 +180,7 @@ OPCUA_PASSWORD=
 APP_ENV=prod
 OPCUA_ENDPOINT=opc.tcp://prod-plc.internal:4840
 OPCUA_USERNAME=integrations-prod
-# Resolved by Symfony's vault via secret: prefix
-OPCUA_PASSWORD=
+# OPCUA_PASSWORD comes from the vault: do not define it here
 ```
 <!-- @endcode-block -->
 

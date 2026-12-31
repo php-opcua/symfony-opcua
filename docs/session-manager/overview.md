@@ -107,11 +107,9 @@ applications**.
 At `$opcua->connect()` time:
 
 1. **Is `session_manager.enabled: true`?** If not → direct.
-2. **Is the daemon reachable on `socket_path`?**
-   - Unix socket: `file_exists()`.
-   - TCP loopback: presence is **assumed** — first IPC call
-     surfaces the error.
-3. **Reachable → managed.** Otherwise → direct.
+2. **Does the daemon answer on `socket_path`?** The bundle opens the
+   socket, Unix or TCP, to find out.
+3. **It does → managed.** Otherwise → direct.
 
 You can force a mode:
 

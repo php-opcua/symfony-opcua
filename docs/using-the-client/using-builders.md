@@ -137,7 +137,7 @@ Returns `BrowsePathResult[]` — *not* a list of strings.
 ## Method call — `call()` is one-shot
 
 ```php
-use PhpOpcua\Client\Types\CallResult;
+use PhpOpcua\Client\Module\ReadWrite\CallResult;
 
 $result = $client->call(
     'ns=2;s=Recipe',                 // object

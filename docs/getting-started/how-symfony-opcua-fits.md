@@ -126,15 +126,18 @@ See [Production supervisor](../session-manager/production-supervisor.md).
 
 ## The switch
 
-`OpcuaManager::shouldUseSessionManager()` decides at every
-`connect()` call:
+`OpcuaManager::shouldUseSessionManager()` decides the
+first time a connection is requested:
 
 1. Is `session_manager.enabled` `true`? If not → direct mode.
-2. Is the configured socket / TCP endpoint reachable?
-   - Unix socket: `file_exists($path)`.
-   - TCP loopback: presence is **assumed** — first IPC call
-     surfaces the connectivity error.
-3. If reachable → managed mode. Otherwise → direct mode.
+2. Does the daemon answer on the configured socket or TCP endpoint?
+3. If it does → managed mode. Otherwise → direct mode, and a `notice` is
+   logged unless the socket file does not exist.
+
+A daemon that crashed and left its socket file behind counts as not
+running. A socket that exists but may not be opened, for example because
+of its permissions, still selects managed mode, so that the first call
+reports the problem.
 
 **The same controller code works in both modes.** The bundle
 abstracts the choice.

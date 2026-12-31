@@ -54,7 +54,8 @@ high-frequency work.
 
 1. Looks up `$name` in `connections.*`. Throws
    `InvalidArgumentException` if missing.
-2. Returns the cached client if present.
+2. Returns the cached client if present. In managed mode it checks the
+   session first, and opens it again if the daemon has closed it.
 3. Otherwise constructs and caches a new client:
    - **Direct mode**: builds via `ClientBuilder::create()` and
      calls `->connect($endpoint)`.
@@ -73,13 +74,13 @@ session until:
 
 - An explicit `$opcua->disconnect()`.
 - A network error severs the session (`ConnectionException`).
-- The server times out the session — surfacing as a
-  `ServiceException` with `Bad_SessionIdInvalid` /
-  `Bad_SessionNotActivated` on the next request.
 
-The bundle **does not auto-reconnect transparently**. A failed
-call surfaces as an exception; the next call attempts a fresh
-open if you didn't catch and act on the failure.
+If the server times out the session, the client recreates it and repeats
+the request once. Set `recreate_expired_session: false` to get the
+`ServiceException` instead.
+
+After a network error the bundle **does not reconnect by itself**: the
+call surfaces as an exception.
 
 Configure `auto_retry` in YAML to get automatic retry on
 `ConnectionException`:
@@ -114,12 +115,12 @@ halfway state.
 
 | Exception                                              | Manager response                                |
 | ------------------------------------------------------- | ----------------------------------------------- |
-| `ConnectionException`                                    | Cache entry invalidated; next call reopens     |
-| `ServiceException` (incl. `Bad_SessionIdInvalid`)        | Cache stays — server reached, request rejected |
+| `ConnectionException`                                    | Client stays cached; `connect()` reopens an expired managed session |
+| `ServiceException`                                       | Cache stays — server reached, request rejected |
 | `SecurityException` / `HandshakeException` on open       | Cache entry not populated; exception bubbles |
 
-You don't need explicit `disconnect()` after a
-`ConnectionException` — the manager handles it.
+After a `ConnectionException` in direct mode, call `disconnect()` before
+connecting again, or set `auto_retry`.
 
 ## Long-running workers — when to recycle
 
@@ -127,8 +128,8 @@ In Messenger consumers, the manager can hold a connection for
 hours. Two reasons to proactively recycle:
 
 1. **Server-side session timeout** — OPC UA servers enforce a
-   `MaxSessionTimeout` (often 1-2 hours). The bundle only
-   learns about it when the next call fails.
+   `MaxSessionTimeout` (often 1-2 hours). The client recreates an
+   expired session, but its subscriptions are lost.
 2. **Resource drift** — subscriptions may be invalidated
    server-side; cached metadata may grow stale.
 

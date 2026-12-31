@@ -216,7 +216,7 @@ final class PlcReadTest extends KernelTestCase
         self::bootKernel();
 
         $opcua = static::getContainer()->get(OpcuaManager::class);
-        $dv = $opcua->connect()->read('i=2256');
+        $dv = $opcua->connect()->read('i=2259');
 
         $this->assertSame(0, $dv->statusCode);
         $this->assertSame(0, $dv->getValue());   // 0 = Running

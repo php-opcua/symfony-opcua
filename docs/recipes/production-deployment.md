@@ -297,7 +297,7 @@ Rollback time: ~30 s.
 | ---------------------------------------------------- | ------------------------------------------------------ |
 | Daemon CPU climbs over time                          | A listener throws inside the daemon dispatcher          |
 | Memory unbounded                                      | Cache without LRU, listener leak                         |
-| Daemon socket file leaks after crash                  | Missing `RemoveOnExit` — clean manually                  |
+| Daemon socket file leaks after crash                  | Harmless: the bundle uses direct connections until the daemon is back |
 | Workers can't connect after deploy                    | Daemon restarted slower than workers; brief failure window |
 | `cache:warmup` slow                                   | Big container — install with `--classmap-authoritative` |
 | Messenger backlog grows                                | Add workers, batch the handler                          |

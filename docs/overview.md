@@ -113,7 +113,7 @@ covered under [Operations](./operations/reading.md).
 | `cache`                  | Symfony cache pool wrapped as PSR-16 and injected           |
 | `event-dispatcher`       | PSR-14 events from the client dispatched as Symfony events |
 | Monolog (via `monolog-bundle`) | Logger injected; per-connection `log_channel` supported |
-| Secrets vault            | `%env(secret:OPCUA_PASSWORD)%` works in YAML                |
+| Secrets vault            | `%env(OPCUA_PASSWORD)%` works in YAML                |
 | Messenger (optional)     | Long-running listeners → async transports                   |
 | Mercure (optional)       | Real-time push to the browser                                |
 | Profiler (optional)      | OPC UA calls visible in the WebProfilerBundle               |

@@ -38,11 +38,11 @@ php bin/console debug:config php_opcua_symfony_opcua | head -40
 <!-- @code-block language="php" label="quick probe" -->
 ```php
 // In a controller or with bin/console debug:container:
-$dv = $this->opcua->connect()->read('i=2256');   // ServerStatus_State
+$dv = $this->opcua->connect()->read('i=2259');   // ServerStatus_State
 ```
 <!-- @endcode-block -->
 
-`i=2256` always exists on a working OPC UA server. If this
+`i=2259` always exists on a working OPC UA server. If this
 fails but `ns=2;s=Speed` works, the issue is the node ID. If
 this fails too, the connection itself is broken.
 

@@ -43,7 +43,7 @@ php_opcua_symfony_opcua:
             client_certificate: '/etc/opcua/tenants/acme/cert.pem'
             client_key:         '/etc/opcua/tenants/acme/cert.key'
             username:           '%env(OPCUA_ACME_USER)%'
-            password:           '%env(secret:OPCUA_ACME_PASS)%'
+            password:           '%env(OPCUA_ACME_PASS)%'
             trust_store_path:   '/var/lib/opcua/tenants/acme/trust'
         plc-tenant-globex:
             # ... same shape

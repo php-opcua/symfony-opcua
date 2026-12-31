@@ -154,6 +154,7 @@ php_opcua_symfony_opcua:
 
 Standard: endpoint, security_policy, security_mode, username, password, client_certificate, client_key, ca_certificate, user_certificate, user_key, timeout, auto_retry, batch_size, browse_max_depth
 New in v4: trust_store_path, trust_policy, auto_accept, auto_accept_force, auto_detect_write_type, read_metadata_cache
+New in v4.7: read_retries, write_retries, call_retries, max_message_size, max_pages, max_empty_pages, session_timeout, recreate_expired_session, renew_security_token, reactivate_session, verify_application_uri
 New in v4.0.1: auto_publish (session_manager), auto_connect (per-connection), subscriptions (per-connection)
 
 ## Key Method Signatures
@@ -173,7 +174,7 @@ New in v4.0.1: auto_publish (session_manager), auto_connect (per-connection), su
 - disconnect(?string $name = null): void — disconnect a named connection
 - disconnectAll(): void — disconnect all connections
 - getDefaultConnection(): string — get the default connection name
-- isSessionManagerRunning(): bool — check if the daemon socket exists
+- isSessionManagerRunning(): bool — check if the daemon answers on its socket
 
 ## Trust Store
 

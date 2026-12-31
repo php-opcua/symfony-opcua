@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use PhpOpcua\SymfonyOpcua\PhpOpcuaSymfonyOpcuaBundle;
 use Symfony\Component\Config\Definition\Configuration;
+use Symfony\Component\Config\Definition\Exception\InvalidTypeException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\Yaml\Yaml;
 
 function processConfig(array $config): array
 {
@@ -20,6 +22,39 @@ function processConfig(array $config): array
 }
 
 describe('Configuration', function () {
+
+    it('accepts the reference file of the package', function () {
+        $yaml = Yaml::parseFile(__DIR__ . '/../../config/opcua.yaml');
+
+        $result = processConfig($yaml['php_opcua_symfony_opcua']);
+
+        expect($result['session_manager']['socket_mode'])->toBe(0600);
+        expect($result['connections']['default']['write_retries'])->toBeNull();
+    });
+
+    it('reads socket_mode as octal in every notation', function (string $yaml, int $mode) {
+        expect(processConfig(['session_manager' => Yaml::parse($yaml)])['session_manager']['socket_mode'])->toBe($mode);
+    })->with([['socket_mode: 0660', 0660], ['socket_mode: "0660"', 0660], ['socket_mode: 0o660', 0660], ['socket_mode: 432', 0660]]);
+
+    it('refuses a socket_mode that is not octal', function () {
+        processConfig(['session_manager' => ['socket_mode' => '0689']]);
+    })->throws(InvalidTypeException::class);
+
+    it('accepts every subscription option of the daemon', function () {
+        $subscription = [
+            'publishing_interval' => 250.0,
+            'max_keep_alive_count' => 5,
+            'lifetime_count' => 2400,
+            'max_notifications_per_publish' => 10,
+            'priority' => 1,
+            'monitored_items' => [['node_id' => 'i=2258', 'client_handle' => 1, 'attribute_id' => 13, 'sampling_interval' => 100.0, 'queue_size' => 5]],
+            'event_monitored_items' => [],
+        ];
+
+        $result = processConfig(['connections' => ['default' => ['endpoint' => 'opc.tcp://localhost:4840', 'subscriptions' => [$subscription]]]]);
+
+        expect($result['connections']['default']['subscriptions'][0])->toEqual($subscription);
+    });
 
     describe('defaults', function () {
 

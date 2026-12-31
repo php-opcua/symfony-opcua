@@ -278,7 +278,7 @@ WantedBy=multi-user.target
 
 The `After=` directive ensures the daemon starts first — but
 both can run independently. Failed daemon doesn't crash workers
-(they fall back to direct mode).
+(new connections fall back to direct mode).
 
 ## Coexistence with FrankenPHP / Caddy
 
@@ -346,9 +346,9 @@ echo $?
 ```
 <!-- @endcode-block -->
 
-`0` = the socket exists (and is a socket). This matches what
-`OpcuaManager::isSessionManagerRunning()` does — a passive
-`file_exists` check, not an active ping. For a deeper probe,
+`0` = the socket exists (and is a socket). The file
+remains if the daemon crashes: `OpcuaManager::isSessionManagerRunning()`
+also checks that the daemon accepts connections. For a deeper probe,
 exchange a real `opcua-session-manager` IPC envelope (length-
 prefixed JSON with `{command, sessionId, method, params,
 authToken}`); the matching response is

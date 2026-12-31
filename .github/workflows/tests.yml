@@ -14,14 +14,18 @@ jobs:
       fail-fast: false
       matrix:
         os: [ ubuntu-latest, macos-latest, windows-latest ]
-        php-version: [ '8.2', '8.3', '8.4', '8.5' ]
-        symfony-version: [ '7.4.*', '8.0.*' ]
+        php-version: [ '8.2', '8.3', '8.4', '8.5', '8.6' ]
+        symfony-version: [ '7.4.*', '8.1.*', '8.2.*' ]
         exclude:
-          # Symfony 8.0 requires PHP >= 8.4
+          # Symfony 8 requires PHP >= 8.4
           - php-version: '8.2'
-            symfony-version: '8.0.*'
+            symfony-version: '8.1.*'
+          - php-version: '8.2'
+            symfony-version: '8.2.*'
           - php-version: '8.3'
-            symfony-version: '8.0.*'
+            symfony-version: '8.1.*'
+          - php-version: '8.3'
+            symfony-version: '8.2.*'
 
     name: Unit — PHP ${{ matrix.php-version }} / Symfony ${{ matrix.symfony-version }} (${{ matrix.os }})
 
@@ -50,13 +54,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php-version: [ '8.2', '8.3', '8.4', '8.5' ]
-        symfony-version: [ '7.4.*', '8.0.*' ]
+        php-version: [ '8.2', '8.3', '8.4', '8.5', '8.6' ]
+        symfony-version: [ '7.4.*', '8.1.*', '8.2.*' ]
         exclude:
           - php-version: '8.2'
-            symfony-version: '8.0.*'
+            symfony-version: '8.1.*'
+          - php-version: '8.2'
+            symfony-version: '8.2.*'
           - php-version: '8.3'
-            symfony-version: '8.0.*'
+            symfony-version: '8.1.*'
+          - php-version: '8.3'
+            symfony-version: '8.2.*'
 
     name: Integration — PHP ${{ matrix.php-version }} / Symfony ${{ matrix.symfony-version }}
 
@@ -68,7 +76,7 @@ jobs:
         with:
           php-version: ${{ matrix.php-version }}
           extensions: openssl, sockets, pcntl
-          coverage: ${{ matrix.php-version == '8.5' && matrix.symfony-version == '8.0.*' && 'xdebug' || 'none' }}
+          coverage: ${{ matrix.php-version == '8.5' && matrix.symfony-version == '8.2.*' && 'xdebug' || 'none' }}
 
       - name: Install Composer dependencies
         run: |
@@ -77,15 +85,15 @@ jobs:
 
       - name: Start OPC UA test servers
         id: opcua
-        uses: php-opcua/uanetstandard-test-suite@v1.5.0
+        uses: php-opcua/uanetstandard-test-suite@v1.5.5
 
       - name: Run tests
         env:
           OPCUA_CERTS_DIR: ${{ steps.opcua.outputs.certs-dir }}
-        run: vendor/bin/pest --log-junit=results/junit.xml ${{ matrix.php-version == '8.5' && matrix.symfony-version == '8.0.*' && '--coverage-clover=coverage/clover.xml' || '' }}
+        run: vendor/bin/pest --log-junit=results/junit.xml ${{ matrix.php-version == '8.5' && matrix.symfony-version == '8.2.*' && '--coverage-clover=coverage/clover.xml' || '' }}
 
       - name: Upload coverage to Codecov
-        if: matrix.php-version == '8.5' && matrix.symfony-version == '8.0.*'
+        if: matrix.php-version == '8.5' && matrix.symfony-version == '8.2.*'
         uses: codecov/codecov-action@v6
         with:
           files: coverage/clover.xml

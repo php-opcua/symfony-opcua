@@ -71,20 +71,12 @@ public function connection(?string $name = null): OpcUaClientInterface
 ```
 <!-- @endcode-block -->
 
-Returns a client for the named connection.
+Returns a **connected** client for the named connection, in both modes.
+It throws if the connection fails.
 
-- **Managed mode:** the returned `ManagedClient` is configured
-  but not yet connected — IPC handshake happens lazily on the
-  first request.
-- **Direct mode:** `connection()` calls `ClientBuilder::connect()`
-  during the call. The returned `Client` is already connected at
-  the OPC UA level (the TCP handshake and OpenSecureChannel /
-  CreateSession / ActivateSession round-trips have run).
-
-The only meaningful difference between `connection()` and
-`connect()` is that `connect()` *forces* an immediate
-`ManagedClient::connect($endpoint)` if the cached managed client
-reports `isConnected() === false`.
+`connect()` also checks a cached managed client, and opens its session
+again if the daemon has closed it for inactivity. Prefer it in workers
+that may stay idle longer than `session_manager.timeout`.
 
 ### `connectTo()`
 
@@ -125,7 +117,8 @@ public function disconnectAll(): void
 ```
 <!-- @endcode-block -->
 
-Closes every cached connection.
+Closes every cached connection, even if one of them fails to close. The
+first error is thrown at the end.
 
 ### `isSessionManagerRunning()`
 
@@ -135,12 +128,9 @@ public function isSessionManagerRunning(): bool
 ```
 <!-- @endcode-block -->
 
-Checks the configured daemon endpoint **passively**: for a Unix
-socket it does `file_exists($path)`; for a TCP endpoint it
-returns `true` without actually connecting. This is not an
-active ping — the daemon process could have crashed and the
-socket file still exists for a short window before the OS cleans
-it up.
+Checks whether the daemon answers on its socket, Unix or TCP. The socket
+is opened and closed again, without a `ping`. The auth token is not
+checked.
 
 ### `getDefaultConnection()`
 

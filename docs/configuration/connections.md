@@ -93,7 +93,7 @@ for passwords in production:
 <!-- @code-block language="text" label="secrets" -->
 ```text
 username: '%env(OPCUA_USERNAME)%'
-password: '%env(secret:OPCUA_PASSWORD)%'
+password: '%env(OPCUA_PASSWORD)%'
 ```
 <!-- @endcode-block -->
 
@@ -130,10 +130,29 @@ servers that lie or for testing client-side batching code.
 Default depth for `browseRecursive()`. `10` is generous; raise
 for very deep address spaces.
 
+### Retries, limits and session
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `read_retries` | `auto_retry` | Retries of a read after a lost connection |
+| `write_retries` | `auto_retry` | Same for writes. With `0` a write whose response was lost is never sent twice |
+| `call_retries` | `auto_retry` | Same for method calls |
+| `max_message_size` | 16 MiB | Largest response accepted, in bytes. `0` = no limit |
+| `max_pages` | `10000` | Result pages followed by `browseAll()` and history reads. `0` = no limit |
+| `max_empty_pages` | `100` | Empty pages in a row accepted. `0` = no limit |
+| `session_timeout` | client default | Session timeout requested from the server, in **milliseconds** |
+| `recreate_expired_session` | `true` | Recreate a session the server has expired |
+| `renew_security_token` | `true` | Renew the security token before it expires |
+| `reactivate_session` | `true` | Keep the session when reconnecting |
+| `verify_application_uri` | `true` | Check the ApplicationUri of the server certificate |
+
+`null` keeps the default. The four flags are set with `true` or `false`.
+
 ### `log_channel`
 
 Per-connection Monolog channel name. The bundle resolves
-`monolog.logger.<name>` at compile time. See
+`monolog.logger.<name>` at compile time, so the name cannot come from an
+environment variable. See
 [Observability · Logging](../observability/logging.md).
 
 ### Trust-store keys
@@ -224,12 +243,12 @@ php_opcua_symfony_opcua:
         plc-tenant-acme:
             endpoint:           'opc.tcp://plc.acme.local:4840'
             username:           '%env(OPCUA_ACME_USER)%'
-            password:           '%env(secret:OPCUA_ACME_PASS)%'
+            password:           '%env(OPCUA_ACME_PASS)%'
             trust_store_path:   '%kernel.project_dir%/var/trust/acme'
         plc-tenant-globex:
             endpoint:           'opc.tcp://plc.globex.local:4840'
             username:           '%env(OPCUA_GLOBEX_USER)%'
-            password:           '%env(secret:OPCUA_GLOBEX_PASS)%'
+            password:           '%env(OPCUA_GLOBEX_PASS)%'
             trust_store_path:   '%kernel.project_dir%/var/trust/globex'
 ```
 <!-- @endcode-block -->

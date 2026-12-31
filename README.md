@@ -13,7 +13,7 @@
   <a href="https://codecov.io/gh/php-opcua/symfony-opcua"><img src="https://img.shields.io/codecov/c/github/php-opcua/symfony-opcua?style=flat-square&logo=codecov" alt="Coverage"></a>
   <a href="https://packagist.org/packages/php-opcua/symfony-opcua"><img src="https://img.shields.io/packagist/v/php-opcua/symfony-opcua?style=flat-square&label=packagist" alt="Latest Version"></a>
   <a href="https://packagist.org/packages/php-opcua/symfony-opcua"><img src="https://img.shields.io/packagist/php-v/php-opcua/symfony-opcua?style=flat-square" alt="PHP Version"></a>
-  <img src="https://img.shields.io/badge/symfony-7.4%20|%208.0-black?style=flat-square&logo=symfony" alt="Symfony Version">
+  <img src="https://img.shields.io/badge/symfony-7.4%20|%208.x-black?style=flat-square&logo=symfony" alt="Symfony Version">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/php-opcua/symfony-opcua?style=flat-square" alt="License"></a>
 </p>
 
@@ -34,7 +34,7 @@ Symfony integration for [OPC UA](https://opcfoundation.org/about/opc-technologie
 - **Transparent session management** — when the daemon is running, connections persist across HTTP requests; when it's not, direct per-request connections with zero code changes
 - **Symfony-native logging and caching** — your Monolog channel and cache pool are automatically injected into every OPC UA client
 - **All OPC UA operations** — browse, read, write, method calls, subscriptions, events, history, path resolution, type discovery
-- **PSR-14 events** — 47 dispatched events covering every OPC UA operation for observability and extensibility
+- **PSR-14 events** — events covering every OPC UA operation for observability and extensibility
 - **Auto-publish** — daemon monitors subscriptions automatically and dispatches PSR-14 events to your Symfony listeners — no manual publish loop
 - **Auto-connect** — define subscriptions in YAML config per connection and the daemon sets them up at startup
 - **Trust store** — certificate trust management with configurable policies and auto-accept modes
@@ -50,7 +50,7 @@ Symfony integration for [OPC UA](https://opcfoundation.org/about/opc-technologie
 
 The underlying [opcua-client](https://github.com/php-opcua/opcua-client) is integration-tested against **[UA-.NETStandard](https://github.com/OPCFoundation/UA-.NETStandard)** — the **reference implementation** maintained by the OPC Foundation, the organization that defines the OPC UA specification.
 
-This Symfony bundle is additionally integration-tested via [uanetstandard-test-suite](https://github.com/php-opcua/uanetstandard-test-suite) in both direct and managed (daemon) modes, ensuring full compatibility across all connection strategies. Like [opcua-client](https://github.com/php-opcua/opcua-client) and [opcua-session-manager](https://github.com/php-opcua/opcua-session-manager), unit tests run cross-OS — **Linux, macOS, and Windows** across PHP 8.2–8.5 × Symfony 7.4 / 8.0 — on every push. Integration tests stay on Linux (Docker-hosted OPC UA servers).
+This Symfony bundle is additionally integration-tested via [uanetstandard-test-suite](https://github.com/php-opcua/uanetstandard-test-suite) in both direct and managed (daemon) modes, ensuring full compatibility across all connection strategies. Like [opcua-client](https://github.com/php-opcua/opcua-client) and [opcua-session-manager](https://github.com/php-opcua/opcua-session-manager), unit tests run cross-OS — **Linux, macOS, and Windows** across PHP 8.2–8.6 × Symfony 7.4 / 8.1 / 8.2 — on every push. Integration tests stay on Linux (Docker-hosted OPC UA servers).
 
 </td>
 </tr>
@@ -301,7 +301,7 @@ echo $mock->callCount('read'); // 1
 | **String NodeIds** | `'i=2259'`, `'ns=2;s=MyNode'` everywhere a `NodeId` is accepted |
 | **Fluent Builder API** | `readMulti()`, `writeMulti()`, `createMonitoredItems()`, `translateBrowsePaths()` chain |
 | **PSR-3 Logging** | Monolog channel injected automatically via `log_channel` config |
-| **PSR-14 Events** | 47 dispatched events covering every OPC UA operation for observability and extensibility |
+| **PSR-14 Events** | events covering every OPC UA operation for observability and extensibility |
 | **PSR-16 Caching** | Symfony cache pool wrapped as PSR-16 and injected automatically. Per-call `useCache` on browse ops |
 | **Write Auto-Detection** | `write('ns=2;i=1001', 42)` — omit the type and the client detects it automatically |
 | **Read Metadata Cache** | Cached node metadata avoids redundant reads; refresh on demand with `read($nodeId, refresh: true)` |

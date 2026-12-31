@@ -251,7 +251,7 @@ final class HealthController extends AbstractController
         $results = [];
         foreach ($this->connectionNames as $name) {
             try {
-                $this->opcua->connect($name)->read('i=2256');   // ServerStatus
+                $this->opcua->connect($name)->read('i=2259');   // ServerStatus_State
                 $results[$name] = 'ok';
             } catch (\Throwable $e) {
                 $shortName = (new \ReflectionClass($e))->getShortName();

@@ -1,5 +1,45 @@
 # Changelog
 
+## [4.7.0] - 2026-12-31
+
+Aligned with `php-opcua/opcua-client` v4.7 and `php-opcua/opcua-session-manager` v4.7. The security fixes of both apply to this package: **restart the daemon after the upgrade.**
+
+### Upgrade notes
+
+- **`OpcuaManager::connection()` returns a connected client in managed mode too**, as it already did in direct mode. The same goes for an injected `OpcUaClientInterface`. A later `connect()` is harmless. Options set on the returned `ManagedClient` no longer affect the session: set them in the configuration.
+- **If you followed the documentation, replace `%env(secret:NAME)%` with `%env(NAME)%`.** Symfony has no `secret:` prefix, and the container does not start with it.
+- `trust_policy` set to `full` requires `ca_certificate`. The other changes of the client are in its changelog.
+
+### Fixed
+
+- **An injected `OpcUaClientInterface` works with the daemon running.** Without an explicit `connect()` its calls failed with `Not connected. Call connect() first.`, while the same code worked without the daemon.
+- **A daemon that crashed no longer blocks the application.** Its socket file stays on disk, and it was enough for the bundle to keep using the daemon. The bundle now checks that the daemon answers, on Unix sockets and on TCP, and otherwise uses direct connections and logs a notice.
+- **`OpcuaManager::connect()` opens again a session that the daemon has closed** for inactivity. It threw a `ConnectionException`.
+- **`socket_mode: 0600` is accepted.** The reference `config/opcua.yaml` was refused, because YAML reads `0600` as a string. `0600`, `'0600'` and `0o600` are now the same value.
+- **Subscriptions accept every option the daemon supports**: `lifetime_count`, `max_notifications_per_publish` and `priority`, and for monitored items `attribute_id`, `sampling_interval` and `queue_size`. The configuration refused them.
+- **Auto-connect with a username and an empty password connected as anonymous.** The daemon now receives the empty password.
+- `disconnectAll()` closes every connection even if one of them fails, and a connection that fails while closing is no longer kept.
+
+### Security
+
+- Connection settings, passwords included, and the IPC token are hidden in stack traces.
+
+### Added
+
+- Connection keys: `read_retries`, `write_retries`, `call_retries`, `max_message_size`, `max_pages`, `max_empty_pages`, `session_timeout`, `recreate_expired_session`, `renew_security_token`, `reactivate_session`, `verify_application_uri`. They apply to direct, managed and auto-connected sessions.
+- PHP 8.6, Symfony 8.1 and Symfony 8.2 in the test matrices.
+
+### Changed
+
+- Requires `php-opcua/opcua-client` ^4.7.1 and `php-opcua/opcua-session-manager` ^4.7.0.
+- Symfony 8.0 is no longer tested: it is not maintained, and Composer refuses to install it because of its security advisories.
+
+### Documentation
+
+- The page on companion specifications described classes that do not exist. It is rewritten on what `opcua-client-nodeset` provides.
+- The `MockClient` examples used handlers with the wrong signature.
+- Examples read the server state from `i=2256`, which is the whole status structure. They now use `i=2259`.
+
 ## [4.4.0] - 2026-06-08
 
 Lock-step release with `php-opcua/opcua-client` v4.4.0 and `php-opcua/opcua-session-manager` v4.4.0. The Symfony bundle is a thin DI wrapper over the core client — `OpcuaManager::connect()` returns the underlying `OpcUaClientInterface` directly, so every method the core added in v4.4 is reachable immediately without bundle-side changes.

@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use PhpOpcua\SessionManager\Daemon\SessionConfig;
+use PhpOpcua\SessionManager\Client\ManagedClient;
+use PhpOpcua\SymfonyOpcua\OpcuaManager;
 use PhpOpcua\Client\Security\SecurityMode;
 use PhpOpcua\Client\Security\SecurityPolicy;
 use PhpOpcua\SessionManager\Daemon\SessionManagerDaemon;
@@ -104,6 +107,11 @@ function runSessionCommand(SessionCommand $command, array $options = []): string
     $tester->execute($options);
 
     return $tester->getDisplay();
+}
+
+function daemonConfigCommand(): SessionCommand
+{
+    return new SessionCommand([], [], new Psr\Log\NullLogger(), Mockery::mock(Psr\SimpleCache\CacheInterface::class));
 }
 
 describe('SessionCommand', function () {
@@ -410,6 +418,44 @@ describe('SessionCommand', function () {
             expect($result['autoAcceptForce'])->toBeTrue();
             expect($result['autoDetectWriteType'])->toBeTrue();
             expect($result['readMetadataCache'])->toBeFalse();
+        });
+
+        it('sends an empty password, instead of connecting as anonymous', function () {
+            $method = new ReflectionMethod(SessionCommand::class, 'mapToDaemonConfig');
+
+            foreach ([['username' => 'u'], ['username' => 'u', 'password' => null], ['username' => 'u', 'password' => '']] as $config) {
+                expect($method->invoke(daemonConfigCommand(), $config))->toBe(['username' => 'u', 'password' => '']);
+            }
+        });
+
+        it('maps the session options to what a ManagedClient sends', function () {
+            $config = [
+                'session_timeout' => '60000',
+                'verify_application_uri' => false,
+                'recreate_expired_session' => false,
+                'renew_security_token' => true,
+                'reactivate_session' => false,
+                'write_retries' => 0,
+                'call_retries' => '0',
+                'max_message_size' => 1024,
+                'max_pages' => 50,
+                'max_empty_pages' => 5,
+            ];
+            $client = new ManagedClient('/tmp/unused.sock');
+            (new ReflectionMethod(OpcuaManager::class, 'configureManagedClient'))->invoke(new OpcuaManager([]), $client, $config);
+            $sent = (new ReflectionProperty(ManagedClient::class, 'config'))->getValue($client);
+
+            $mapped = (new ReflectionMethod(SessionCommand::class, 'mapToDaemonConfig'))->invoke(daemonConfigCommand(), $config);
+
+            expect(SessionConfig::fromArray($mapped)->toArray())->toBe(SessionConfig::fromArray($sent)->toArray());
+            expect($mapped)->toHaveCount(9);
+        });
+
+        it('leaves the defaults for options that are empty', function () {
+            $mapped = (new ReflectionMethod(SessionCommand::class, 'mapToDaemonConfig'))
+                ->invoke(daemonConfigCommand(), ['max_message_size' => '', 'write_retries' => '', 'session_timeout' => null]);
+
+            expect($mapped)->toBe([]);
         });
 
         it('skips None security policy and mode', function () {

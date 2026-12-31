@@ -104,6 +104,17 @@ php_opcua_symfony_opcua:
             auto_accept_force:  false
             auto_detect_write_type: true
             read_metadata_cache: false
+            read_retries:       null                       # default: auto_retry
+            write_retries:      null                       # 0 = never send a write twice
+            call_retries:       null
+            max_message_size:   null                       # bytes, 0 = no limit
+            max_pages:          null
+            max_empty_pages:    null
+            session_timeout:    null                       # milliseconds
+            recreate_expired_session: true
+            renew_security_token: true
+            reactivate_session: true
+            verify_application_uri: true
             auto_connect:       false                      # daemon-side, auto-publish only
             subscriptions:      []                          # declarative subscriptions
 ```
@@ -143,12 +154,12 @@ php_opcua_symfony_opcua:
         default:
             endpoint: '%env(OPCUA_ENDPOINT)%'
             username: '%env(OPCUA_USERNAME)%'
-            password: '%env(secret:OPCUA_PASSWORD)%'
+            password: '%env(OPCUA_PASSWORD)%'
 ```
 <!-- @endcode-block -->
 
-The `secret:` prefix pulls the value from Symfony's secrets
-vault (`bin/console secrets:*`), not from `.env`. See
+A value stored in Symfony's secrets vault (`bin/console secrets:*`) is
+read with the same syntax. See
 [Environment variables](./environment-variables.md).
 
 ## Booleans and ints in YAML
@@ -159,11 +170,11 @@ Symfony's YAML parser is strict:
 | ---------- | ----------------------------------- |
 | `true`     | `bool(true)`                        |
 | `'true'`   | `string('true')` — silently wrong   |
-| `0600`     | `int(384)` — octal!                  |
-| `'0600'`   | `string('0600')`                    |
+| `0o600`    | `int(384)` — octal                  |
+| `0600`     | `string('0600')`                    |
 
-`socket_mode: 0600` is **octal** (file permission `rw-------`).
-Wrap in quotes only if you intend a string.
+`socket_mode` accepts `0600`, `'0600'` and `0o600`: all three mean the
+file permission `rw-------`.
 
 ## Three runtime checks
 

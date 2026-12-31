@@ -241,7 +241,7 @@ final class PlcReadTest extends IntegrationTestCase
         $opcua = static::getContainer()->get(OpcuaManager::class);
         assert($opcua instanceof OpcuaManager);
 
-        $dv = $opcua->connect()->read('i=2256');
+        $dv = $opcua->connect()->read('i=2259');
 
         $this->assertSame(0, $dv->statusCode);
     }
@@ -274,7 +274,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       opcua:
-        image: ghcr.io/php-opcua/uanetstandard-test-suite:v1.2.0
+        image: ghcr.io/php-opcua/uanetstandard-test-suite:v1.5.5
         ports: ['4840:4840', '4841:4841']
     steps:
       - uses: actions/checkout@v4

@@ -49,7 +49,7 @@ There is **no `OpcuaEventBridge` class**, and you don't need one.
 
 All event classes live under `PhpOpcua\Client\Event\` (singular) —
 **not** under `PhpOpcua\Client\Events\` and **not** under
-`PhpOpcua\SymfonyOpcua\Event\`. The full catalogue (47 classes) is
+`PhpOpcua\SymfonyOpcua\Event\`. The full catalogue is
 in the
 [`opcua-client` event reference](https://github.com/php-opcua/opcua-client/blob/master/docs/observability/event-reference.md).
 The most useful slices for Symfony apps:

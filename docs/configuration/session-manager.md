@@ -30,7 +30,7 @@ php_opcua_symfony_opcua:
         socket_path:       '%kernel.project_dir%/var/opcua-session-manager.sock'
         timeout:           600
         cleanup_interval:  30
-        auth_token:        '%env(secret:OPCUA_AUTH_TOKEN)%'
+        auth_token:        '%env(OPCUA_AUTH_TOKEN)%'
         max_sessions:      100
         socket_mode:       0600
         allowed_cert_dirs: []
@@ -120,7 +120,8 @@ config matches.
 
 File permissions on the Unix socket. Default `0600` (rw for
 owner only). Use `0660` if FPM and `messenger` workers run under
-different users but share a group.
+different users but share a group. `0660`, `'0660'` and `0o660` are the
+same value.
 
 Ignored for `tcp://` endpoints.
 
@@ -254,7 +255,7 @@ OPCUA_AUTO_PUBLISH=true
 session_manager:
     enabled:      '%env(bool:OPCUA_SESSION_MANAGER_ENABLED)%'
     socket_path:  '%env(OPCUA_SOCKET_PATH)%'
-    auth_token:   '%env(secret:OPCUA_AUTH_TOKEN)%'
+    auth_token:   '%env(OPCUA_AUTH_TOKEN)%'
     auto_publish: '%env(bool:OPCUA_AUTO_PUBLISH)%'
 ```
 <!-- @endcode-block -->

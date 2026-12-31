@@ -79,6 +79,24 @@ php_opcua_symfony_opcua:
             # Read metadata cache
             read_metadata_cache: false
 
+            # Retry limits per operation (override auto_retry). With 0 a command
+            # whose response was lost is never sent twice.
+            read_retries: ~
+            write_retries: ~
+            call_retries: ~
+
+            # Limits (0 removes the limit)
+            max_message_size: ~     # Bytes, default 16 MiB
+            max_pages: ~            # Default 10000
+            max_empty_pages: ~      # Default 100
+
+            # Session (null keeps the default of the client)
+            session_timeout: ~      # Milliseconds, requested from the server
+            # recreate_expired_session: true
+            # renew_security_token: true
+            # reactivate_session: true
+            # verify_application_uri: true
+
             # Auto-connect (optional)
             # When true and auto_publish is enabled, the daemon connects
             # to this endpoint on startup and registers the subscriptions below.
@@ -89,6 +107,6 @@ php_opcua_symfony_opcua:
             #     - publishing_interval: 500.0
             #       max_keep_alive_count: 5
             #       monitored_items:
-            #           - { node_id: 'ns=2;s=Temperature', client_handle: 1 }
+            #           - { node_id: 'ns=2;s=Temperature', client_handle: 1, sampling_interval: 250.0, queue_size: 1 }
             #       event_monitored_items:
             #           - { node_id: 'i=2253', client_handle: 10, select_fields: ['EventId', 'EventType', 'SourceName', 'Time', 'Message', 'Severity'] }

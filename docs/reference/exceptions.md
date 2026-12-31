@@ -286,12 +286,7 @@ use PhpOpcua\Client\Exception\ConnectionException;
 use PhpOpcua\Client\Testing\MockClient;
 
 $mock = MockClient::create()
-    ->onRead(function (string $nodeId) {
-        if ((string) $nodeId === 'ns=2;s=Speed') {
-            throw new ConnectionException('PLC down');
-        }
-        // ...
-    });
+    ->onRead('ns=2;s=Speed', fn() => throw new ConnectionException('PLC down'));
 
 static::getContainer()->set(OpcUaClientInterface::class, $mock);
 

@@ -419,8 +419,8 @@ sudo systemctl status opcua-session-manager
 ```
 
 ### Important rules
-- The `OpcuaManager` auto-detects the daemon by checking if the Unix socket file exists
-- If the socket exists, `ManagedClient` (persistent); if not, direct `Client` (per-request)
+- The `OpcuaManager` auto-detects the daemon by opening its socket
+- If the daemon answers, `ManagedClient` (persistent); if not, direct `Client` (per-request)
 - **Zero code changes** between the two modes
 - The console command `opcua:session` uses Symfony's logger and cache pool
 - Use systemd to keep the daemon running in production
@@ -982,16 +982,16 @@ The user wants to react to OPC UA operations — log reads, handle alarms, monit
 // src/EventListener/LogOpcuaReads.php
 namespace App\EventListener;
 
-use PhpOpcua\Client\Event\AfterRead;
+use PhpOpcua\Client\Event\NodeValueRead;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
-#[AsEventListener(event: AfterRead::class)]
+#[AsEventListener(event: NodeValueRead::class)]
 class LogOpcuaReads
 {
     public function __construct(private readonly LoggerInterface $logger) {}
 
-    public function __invoke(AfterRead $event): void
+    public function __invoke(NodeValueRead $event): void
     {
         $this->logger->info('OPC UA read: {nodeId} = {value}', [
             'nodeId' => $event->nodeId,
@@ -1037,7 +1037,7 @@ Events span these categories:
 - **Trust store**: certificate trust decisions
 
 ### Important rules
-- 47 event types: connection, read/write, browse, subscriptions, method calls, alarms, trust store, etc.
+- Event types: connection, read/write, browse, subscriptions, method calls, alarms, trust store, etc.
 - Zero overhead when no listeners are registered (`NullEventDispatcher`)
 - Events are readonly DTOs with a `$client` property
 - Symfony's `EventDispatcherInterface` is automatically injected into clients when available
@@ -1062,6 +1062,17 @@ Events span these categories:
 | `auto_retry` | `null` | Max reconnection retries |
 | `batch_size` | `null` | Max items per batch |
 | `browse_max_depth` | `10` | Default `browseRecursive()` depth |
+| `read_retries` | `auto_retry` | Retries of a read after a lost connection |
+| `write_retries` | `auto_retry` | Same for writes. With `0` a write whose response was lost is never sent twice |
+| `call_retries` | `auto_retry` | Same for method calls |
+| `max_message_size` | 16 MiB | Largest response accepted, in bytes. `0` = no limit |
+| `max_pages` | `10000` | Result pages followed by `browseAll()` and history reads. `0` = no limit |
+| `max_empty_pages` | `100` | Empty pages in a row accepted. `0` = no limit |
+| `session_timeout` | client default | Session timeout requested from the server, in **milliseconds** |
+| `recreate_expired_session` | `true` | Recreate a session the server has expired |
+| `renew_security_token` | `true` | Renew the security token before it expires |
+| `reactivate_session` | `true` | Keep the session when reconnecting |
+| `verify_application_uri` | `true` | Check the ApplicationUri of the server certificate |
 | `trust_store_path` | `null` | Trust store directory |
 | `trust_policy` | `null` | `fingerprint`, `fingerprint+expiry`, `full` |
 | `auto_accept` | `false` | TOFU mode |

@@ -66,7 +66,7 @@ php_opcua_symfony_opcua:
     session_manager:
         enabled:           true
         socket_path:       '%env(OPCUA_SOCKET_PATH)%'
-        auth_token:        '%env(secret:OPCUA_AUTH_TOKEN)%'
+        auth_token:        '%env(OPCUA_AUTH_TOKEN)%'
         auto_publish:      true
         log_channel:       opcua
         cache_pool:        cache.redis

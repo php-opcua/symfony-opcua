@@ -55,10 +55,9 @@ final class HealthController extends AbstractController
 ```
 <!-- @endcode-block -->
 
-- `up` — the daemon's socket file exists (a passive
-  `file_exists()` check; not an active ping).
-- `direct-mode` — the socket doesn't exist, the bundle would
-  fall through to direct connections.
+- `up` — the daemon accepts connections on its socket.
+- `direct-mode` — nobody answers, and the bundle uses direct
+  connections.
 - `503` — probe itself failed.
 
 Wire into your liveness aggregator (Kubernetes probe, Pingdom,
@@ -68,8 +67,7 @@ Better Uptime).
 
 `OpcuaManager` does not expose a `daemonStats()` method. The
 only daemon-side probe it ships is `isSessionManagerRunning()`
-(a `file_exists` check on the Unix socket — see the previous
-section).
+(see the previous section).
 
 For richer daemon stats — session count, uptime, in-flight
 requests — open an IPC connection directly and call a
@@ -149,7 +147,8 @@ throughput.
 
 ## 4 — Last error
 
-The daemon logs to your Monolog `OPCUA_LOG_CHANNEL`. For
+The daemon logs to the Monolog channel set in
+`session_manager.log_channel`. For
 real-time error visibility:
 
 <!-- @code-block language="text" label="config/packages/monolog.yaml" -->
@@ -222,7 +221,7 @@ final class ExportOpcuaMetricsCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         // Push the only signal the manager natively exposes — whether the
-        // daemon's Unix socket exists. For richer stats (session count,
+        // daemon answers on its socket. For richer stats (session count,
         // uptime) you'll need to wire your own IPC-level probe to the
         // daemon (see opcua-session-manager's IPC docs) or accumulate
         // counters from event listeners.

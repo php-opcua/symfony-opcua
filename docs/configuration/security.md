@@ -74,7 +74,7 @@ php_opcua_symfony_opcua:
     connections:
         default:
             username: '%env(OPCUA_USERNAME)%'
-            password: '%env(secret:OPCUA_PASSWORD)%'
+            password: '%env(OPCUA_PASSWORD)%'
 ```
 <!-- @endcode-block -->
 
@@ -127,7 +127,7 @@ The daemon has its own auth-token gate. Set this in production:
 ```text
 php_opcua_symfony_opcua:
     session_manager:
-        auth_token: '%env(secret:OPCUA_AUTH_TOKEN)%'
+        auth_token: '%env(OPCUA_AUTH_TOKEN)%'
 ```
 <!-- @endcode-block -->
 
@@ -167,7 +167,7 @@ filesystem paths via the `open` command.
 php_opcua_symfony_opcua:
     session_manager:
         enabled:           true
-        auth_token:        '%env(secret:OPCUA_AUTH_TOKEN)%'
+        auth_token:        '%env(OPCUA_AUTH_TOKEN)%'
         allowed_cert_dirs: ['/etc/opcua/certs']
 
     connections:
@@ -180,7 +180,7 @@ php_opcua_symfony_opcua:
             client_key:         '%env(OPCUA_CLIENT_KEY)%'
             ca_certificate:     '%env(OPCUA_CA_CERT)%'
             username:           '%env(OPCUA_USERNAME)%'
-            password:           '%env(secret:OPCUA_PASSWORD)%'
+            password:           '%env(OPCUA_PASSWORD)%'
             trust_store_path:   '%kernel.project_dir%/var/opcua-trust'
             trust_policy:       fingerprint+expiry
             auto_accept:        false

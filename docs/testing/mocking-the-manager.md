@@ -181,9 +181,7 @@ final class SpeedServiceTest extends TestCase
 {
     public function testCurrent(): void
     {
-        $dv = $this->createMock(DataValue::class);
-        $dv->method('getValue')->willReturn(75.0);
-        $dv->statusCode = 0;
+        $dv = DataValue::ofDouble(75.0);   // DataValue is final: build a real one
 
         $client = $this->createMock(OpcUaClientInterface::class);
         $client->method('read')->with('ns=2;s=Speed')->willReturn($dv);

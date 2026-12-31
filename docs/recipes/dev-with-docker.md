@@ -50,7 +50,7 @@ services:
       - "5432:5432"
 
   opcua-test:
-    image: ghcr.io/php-opcua/uanetstandard-test-suite:v1.2.0
+    image: ghcr.io/php-opcua/uanetstandard-test-suite:v1.5.5
     ports:
       - "4840:4840"   # No security
       - "4841:4841"   # Secured
@@ -254,7 +254,7 @@ For CI runs, use `docker-compose.ci.yml` with the test suite:
 ```text
 services:
   opcua-test:
-    image: ghcr.io/php-opcua/uanetstandard-test-suite:v1.2.0
+    image: ghcr.io/php-opcua/uanetstandard-test-suite:v1.5.5
     ports:
       - "4840:4840"
       - "4841:4841"
@@ -267,7 +267,7 @@ services:
 ```text
 services:
   opcua-test:
-    image: ghcr.io/php-opcua/uanetstandard-test-suite:v1.2.0
+    image: ghcr.io/php-opcua/uanetstandard-test-suite:v1.5.5
     ports: ['4840:4840', '4841:4841']
     options: >-
       --health-cmd "nc -z localhost 4840"

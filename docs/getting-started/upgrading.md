@@ -14,7 +14,7 @@ next: { label: 'Bundle YAML',              href: '../configuration/bundle-yaml.m
 # Upgrading
 
 The bundle versions in **lockstep** with `opcua-client` and
-`opcua-session-manager`. A `v4.4.x` bundle uses `^4.4.x` of both
+`opcua-session-manager`. A `v4.7.x` bundle uses `^4.7` of both
 upstream packages.
 
 ## Composer constraint
@@ -23,7 +23,7 @@ In your project's `composer.json`:
 
 <!-- @code-block language="text" label="composer.json" -->
 ```text
-"php-opcua/symfony-opcua": "^4.4"
+"php-opcua/symfony-opcua": "^4.7"
 ```
 <!-- @endcode-block -->
 
@@ -50,17 +50,40 @@ usually suffices.
 | ---------------- | ---------------------------------------------- |
 | `^4.1`, `^4.2`    | 6.4 LTS, 7.x                                   |
 | `^4.3`            | 7.3+ or 8.x (`^7.3\|^8.0`)                      |
-| `^4.4` (current)  | **7.4+ or 8.x** (`^7.4\|^8.0`)                  |
+| `^4.4`, `^4.7` (current) | **7.4+ or 8.x** (`^7.4\|^8.0`)                  |
 
-Note: the Symfony floor was raised from 7.3 to **7.4** in the current
-release. Symfony 7.3 reached end of life and no longer receives
+Note: the Symfony floor was raised from 7.3 to **7.4** in
+4.4. Symfony 7.3 reached end of life and no longer receives
 security fixes ([PKSA-z7t6-zt6p-wtng](https://packagist.org/security-advisories/PKSA-z7t6-zt6p-wtng)),
 so it was dropped from the constraint and CI. Symfony 6.4 LTS is also
 **not** supported on the current release — stay on `^4.2` if you need
 6.4 LTS compatibility.
 
-PHP 8.2 is the minimum across the entire 4.x line. PHP 8.3 / 8.4
-work transparently.
+PHP 8.2 is the minimum across the entire 4.x line. Symfony 8.x
+needs PHP 8.4. Composer refuses to install Symfony 8.0, which is no longer
+maintained and has open security advisories: use 8.1 or later.
+
+## v4.4 → v4.7 — what to do
+
+<!-- @code-block language="bash" label="terminal" -->
+```bash
+composer require php-opcua/symfony-opcua:^4.7
+php bin/console cache:clear
+```
+<!-- @endcode-block -->
+
+- **Restart the daemon** after the upgrade, together with the
+  application.
+- `OpcuaManager::connection()`, and so an injected
+  `OpcUaClientInterface`, returns a connected client in managed mode too.
+- `trust_policy` set to `full` requires `ca_certificate`.
+- If you followed the old documentation, replace `%env(secret:NAME)%`
+  with `%env(NAME)%`: Symfony has no `secret:` prefix.
+- New keys for retries, limits and sessions: see
+  [Connections](../configuration/connections.md).
+
+The changes of the client since 4.4 are in the
+[`opcua-client` CHANGELOG](https://github.com/php-opcua/opcua-client/blob/master/CHANGELOG.md).
 
 ## v4.3 → v4.4 — what to do
 
@@ -92,13 +115,14 @@ The bundle exposes the client unchanged through autowiring:
 use PhpOpcua\Client\OpcUaClientInterface;
 use PhpOpcua\Client\Types\BuiltinType;
 use PhpOpcua\Client\Types\DataValue;
+use PhpOpcua\Client\Types\Variant;
 
 public function backfill(OpcUaClientInterface $client): Response
 {
     // v4.4 — backfill historical samples
     $statuses = $client->historyInsertData('ns=2;s=Sensors/Temp', [
-        DataValue::of(22.1, BuiltinType::Double)->withSourceTimestamp($t1),
-        DataValue::of(22.3, BuiltinType::Double)->withSourceTimestamp($t2),
+        new DataValue(new Variant(BuiltinType::Double, 22.1), 0, $t1, $t1),
+        new DataValue(new Variant(BuiltinType::Double, 22.3), 0, $t2, $t2),
     ]);
     // ...
 }

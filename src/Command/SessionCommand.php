@@ -11,6 +11,7 @@ use PhpOpcua\SessionManager\Ipc\TransportFactory;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Psr\SimpleCache\CacheInterface;
+use SensitiveParameter;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -35,7 +36,9 @@ class SessionCommand extends Command
      * @param ?EventDispatcherInterface $eventDispatcher
      */
     public function __construct(
+        #[SensitiveParameter]
         protected readonly array $sessionManagerConfig,
+        #[SensitiveParameter]
         protected readonly array $connectionsConfig,
         protected readonly LoggerInterface $logger,
         protected readonly CacheInterface $cache,
@@ -151,6 +154,7 @@ class SessionCommand extends Command
         string                    $socketPath,
         int                       $timeout,
         int                       $cleanupInterval,
+        #[SensitiveParameter]
         ?string                   $authToken,
         int                       $maxSessions,
         int                       $socketMode,
@@ -205,8 +209,10 @@ class SessionCommand extends Command
      * @param array $config
      * @return array
      */
-    protected function mapToDaemonConfig(array $config): array
+    protected function mapToDaemonConfig(#[SensitiveParameter] array $config): array
     {
+        // An empty variable in .env means "not set", not 0.
+        $config = array_filter($config, static fn (mixed $value): bool => $value !== null && $value !== '');
         $daemon = [];
 
         if (!empty($config['security_policy']) && $config['security_policy'] !== 'None') {
@@ -217,9 +223,7 @@ class SessionCommand extends Command
         }
         if (!empty($config['username'])) {
             $daemon['username'] = $config['username'];
-        }
-        if (!empty($config['password'])) {
-            $daemon['password'] = $config['password'];
+            $daemon['password'] = $config['password'] ?? '';
         }
         if (!empty($config['client_certificate'])) {
             $daemon['clientCertPath'] = $config['client_certificate'];
@@ -265,6 +269,33 @@ class SessionCommand extends Command
         }
         if (isset($config['read_metadata_cache']) && $config['read_metadata_cache'] !== null) {
             $daemon['readMetadataCache'] = (bool) $config['read_metadata_cache'];
+        }
+        if (isset($config['session_timeout'])) {
+            $daemon['sessionTimeout'] = (float) $config['session_timeout'];
+        }
+        foreach ([
+            'verify_application_uri' => 'verifyApplicationUri',
+            'recreate_expired_session' => 'recreateExpiredSession',
+            'renew_security_token' => 'renewSecurityToken',
+            'reactivate_session' => 'reactivateSession',
+        ] as $key => $daemonKey) {
+            if (isset($config[$key])) {
+                $daemon[$daemonKey] = (bool) $config[$key];
+            }
+        }
+        foreach (['read', 'write', 'call'] as $operation) {
+            if (isset($config[$operation . '_retries'])) {
+                $daemon['operationRetries'][$operation] = (int) $config[$operation . '_retries'];
+            }
+        }
+        foreach ([
+            'max_message_size' => 'maxMessageSize',
+            'max_pages' => 'maxPages',
+            'max_empty_pages' => 'maxEmptyPages',
+        ] as $key => $daemonKey) {
+            if (isset($config[$key])) {
+                $daemon[$daemonKey] = (int) $config[$key];
+            }
         }
 
         return $daemon;

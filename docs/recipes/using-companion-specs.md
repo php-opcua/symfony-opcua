@@ -1,6 +1,6 @@
 ---
 eyebrow: 'Docs · Recipes'
-lede:    'Load OPC UA companion specifications via opcua-client-nodeset for type-aware browsing — MachineTool, PackML, DI, and friends.'
+lede:    'Use the NodeIds, enumerations and structures of the OPC UA companion specifications — MachineTool, PackML, DI, and friends.'
 
 see_also:
   - { href: 'https://github.com/php-opcua/opcua-client-nodeset', meta: 'external', label: 'opcua-client-nodeset' }
@@ -12,11 +12,19 @@ next: { label: 'Dev with Docker',     href: './dev-with-docker.md' }
 
 # Using companion specs
 
-OPC UA companion specifications define **typed** node
-hierarchies for specific industries: MachineTool, PackML,
-Robotics, DI (Device Information). The `opcua-client-nodeset`
-package gives type-aware access — and the Symfony bundle picks
-it up automatically.
+OPC UA companion specifications define standard types for specific
+industries: MachineTool, PackML, Robotics, DI (Device Information).
+`opcua-client-nodeset` ships them as PHP classes:
+
+| Class                 | Content                                                        |
+| --------------------- | -------------------------------------------------------------- |
+| `<Spec>NodeIds`       | The NodeIds of the specification, as constants                 |
+| `Enums\*`             | Its enumerations, as PHP enums                                 |
+| `Types\*`, `Codecs\*` | Its structures, as readonly DTOs, and the codecs to decode them |
+| `<Spec>Registrar`     | Registers the codecs of the specification                      |
+
+The namespace is `PhpOpcua\Nodeset\<Spec>`, for example
+`PhpOpcua\Nodeset\MachineTool`.
 
 ## Install
 
@@ -26,298 +34,107 @@ composer require php-opcua/opcua-client-nodeset
 ```
 <!-- @endcode-block -->
 
-The package's discovery mechanism auto-registers nodesets from
-its bundled directory. No additional config.
+Nothing is registered automatically: you use the classes you need.
 
-## Without companion specs — raw browse
+## Enumerations
 
-<!-- @code-block language="php" label="raw" -->
-```php
-$nodes = $this->client->browseRecursive('ns=4;s=MachineTool', maxDepth: 5);
-// array of ReferenceDescription — generic
-```
-<!-- @endcode-block -->
-
-## With companion specs — typed
-
-<!-- @code-block language="php" label="typed" -->
-```php
-use PhpOpcua\Client\Nodeset\MachineTool\MachineToolType;
-
-$machine = $this->client->nodeset(MachineToolType::class, 'ns=4;s=MachineTool');
-
-$alarms     = $machine->getAlarms();         // array of MachineToolAlarm
-$production = $machine->getProduction();      // ProductionType
-$equipment  = $machine->getEquipment();        // ToolListType
-
-// No string-fiddling, no walking the address space
-```
-<!-- @endcode-block -->
-
-The PHP classes correspond to the spec's ObjectType hierarchy.
-
-## Available specs
-
-| Companion spec | PHP namespace                                  | Use case                          |
-| -------------- | ---------------------------------------------- | --------------------------------- |
-| DI             | `PhpOpcua\Client\Nodeset\Di\`                  | Generic device information         |
-| MachineTool    | `PhpOpcua\Client\Nodeset\MachineTool\`         | CNCs, lathes, mills                |
-| Robotics       | `PhpOpcua\Client\Nodeset\Robotics\`            | Industrial robots                  |
-| PackML         | `PhpOpcua\Client\Nodeset\PackML\`              | Packaging machinery                |
-| Machinery      | `PhpOpcua\Client\Nodeset\Machinery\`           | Generic industrial machinery       |
-
-Plus several more — see the
-[opcua-client-nodeset README](https://github.com/php-opcua/opcua-client-nodeset).
-
-## End-to-end — MachineTool production monitor
-
-<!-- @code-block language="php" label="src/Entity/MachineToolReading.php" -->
-```php
-namespace App\Entity;
-
-use Doctrine\ORM\Mapping as ORM;
-
-#[ORM\Entity]
-class MachineToolReading
-{
-    #[ORM\Id, ORM\GeneratedValue, ORM\Column(type: 'integer')]
-    public ?int $id = null;
-
-    #[ORM\Column(type: 'string', length: 255)]
-    public string $machineId;
-
-    #[ORM\Column(type: 'string', length: 255, nullable: true)]
-    public ?string $activeProgram = null;
-
-    #[ORM\Column(type: 'string', length: 100, nullable: true)]
-    public ?string $activeTool = null;
-
-    #[ORM\Column(type: 'string', length: 50, nullable: true)]
-    public ?string $operationMode = null;
-
-    #[ORM\Column(type: 'integer', nullable: true)]
-    public ?int $partCount = null;
-
-    #[ORM\Column(type: 'datetime_immutable')]
-    public \DateTimeImmutable $readAt;
-}
-```
-<!-- @endcode-block -->
+Through the bundle an enumeration is read as its integer. Convert it with
+the enum of the specification. This works in direct and in managed mode:
 
 <!-- @code-block language="php" label="src/Command/PollMachineToolCommand.php" -->
 ```php
 namespace App\Command;
 
-use App\Entity\MachineToolReading;
-use Doctrine\ORM\EntityManagerInterface;
-use PhpOpcua\Client\Nodeset\MachineTool\MachineToolType;
+use PhpOpcua\Nodeset\MachineTool\Enums\MachineOperationMode;
 use PhpOpcua\SymfonyOpcua\OpcuaManager;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\{InputArgument, InputInterface};
+use Symfony\Component\Console\Input\InputArgument;
+use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
-#[AsCommand(name: 'app:machine:poll')]
+#[AsCommand('machine:poll')]
 final class PollMachineToolCommand extends Command
 {
-    public function __construct(
-        private OpcuaManager $opcua,
-        private EntityManagerInterface $em,
-    ) {
+    public function __construct(private readonly OpcuaManager $opcua)
+    {
         parent::__construct();
     }
 
     protected function configure(): void
     {
-        $this->addArgument('machine-id', InputArgument::REQUIRED, 'MachineTool root NodeId');
+        $this->addArgument('mode-node', InputArgument::REQUIRED, 'NodeId of the OperationMode variable');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $id = $input->getArgument('machine-id');
-        $machine = $this->opcua->connect()->nodeset(MachineToolType::class, $id);
+        $value = $this->opcua->connect()->read($input->getArgument('mode-node'))->getValue();
+        $mode = MachineOperationMode::tryFrom((int) $value);
 
-        $production = $machine->getProduction();
+        $output->writeln($mode?->name ?? 'unknown');
 
-        $reading = (new MachineToolReading())
-            ->setMachineId($id)
-            ->setActiveProgram($production->getActiveProgram()?->getName()->value)
-            ->setActiveTool($production->getActiveTool()?->getName()->value)
-            ->setOperationMode($production->getOperationMode()->value)
-            ->setPartCount((int) $production->getPartCount()->value)
-            ->setReadAt(new \DateTimeImmutable());
-
-        $this->em->persist($reading);
-        $this->em->flush();
-
-        $output->writeln("Recorded {$reading->id}");
         return Command::SUCCESS;
     }
 }
 ```
 <!-- @endcode-block -->
 
-Schedule every minute via Symfony Scheduler.
+Write an enumeration by passing the enum:
 
-## Type discovery
-
-<!-- @code-block language="bash" label="terminal" -->
-```bash
-php bin/console debug:autowiring nodeset
-```
-<!-- @endcode-block -->
-
-…or in tinker-style:
-
-<!-- @code-block language="php" label="reflection" -->
+<!-- @code-block language="php" label="write an enum" -->
 ```php
-$methods = get_class_methods(PhpOpcua\Client\Nodeset\MachineTool\MachineToolType::class);
-print_r($methods);
+$this->opcua->connect()->write($node, MachineOperationMode::Automatic->value, BuiltinType::Int32);
 ```
 <!-- @endcode-block -->
 
-The classes are generated with rich docblocks listing every
-typed property.
+## Structures
 
-## Type-narrowing on alarms
+In **direct mode**, register the codecs on the connection. Structures are
+then read as DTOs, and DTOs can be written:
 
-<!-- @code-block language="php" label="typed alarms" -->
+<!-- @code-block language="php" label="structures, direct mode" -->
 ```php
-use PhpOpcua\Client\Nodeset\MachineTool\AxisAlarm;
-use PhpOpcua\Client\Nodeset\MachineTool\MachineToolAlarm;
+use PhpOpcua\Nodeset\AMB\AMBRegistrar;
 
-foreach ($machine->getAlarms() as $alarm) {
-    if ($alarm instanceof AxisAlarm) {
-        echo "Axis {$alarm->getAxisId()->value}: {$alarm->getMessage()->value}\n";
-    }
-}
+$client = $this->opcua->connect();
+
+(new AMBRegistrar(namespaceArray: $client->read('i=2255')->getValue()))
+    ->registerCodecs($client->getExtensionObjectRepository());
+
+$name = $client->read('ns=2;s=Asset/Name')->getValue();   // NameNodeIdDataType
+echo $name->Name->text;
 ```
 <!-- @endcode-block -->
 
-`instanceof` narrowing lets you handle subtypes specifically.
+`i=2255` is the namespace table of the server. The registrar needs it
+because each server assigns its own namespace indexes.
 
-## Subscribing to typed events
+In **managed mode** the daemon decodes the values, and codecs registered in
+the application do not reach it: a structure arrives as an
+`ExtensionObject`. For connections that need DTOs, disable the session
+manager.
 
-The subscription side uses the raw `createSubscription()` /
-`createEventMonitoredItem()` API; the listener decodes with
-`opcua-client-nodeset` helpers:
+## NodeIds
 
-<!-- @code-block language="php" label="typed event listener" -->
+The constants use the namespace indexes of the specification file, which
+may differ from those of your server. Check them against `i=2255` before
+using them, or resolve the nodes by path:
+
+<!-- @code-block language="php" label="resolve by path" -->
 ```php
-namespace App\EventListener;
-
-use App\Entity\AxisAlarm as AxisAlarmEntity;
-use Doctrine\ORM\EntityManagerInterface;
-use PhpOpcua\Client\Event\EventNotificationReceived;
-use PhpOpcua\Client\Nodeset\MachineTool\AlarmDecoder;
-use PhpOpcua\Client\Nodeset\MachineTool\AxisAlarm;
-use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
-
-final class HandleMachineToolAlarm
-{
-    public function __construct(private EntityManagerInterface $em) {}
-
-    #[AsEventListener]
-    public function __invoke(EventNotificationReceived $event): void
-    {
-        $f = $event->eventFields;
-        if (empty($f['EventType'])) return;
-
-        $alarm = AlarmDecoder::decode($event);
-
-        if ($alarm instanceof AxisAlarm) {
-            $entity = (new AxisAlarmEntity())
-                ->setClientHandle($event->clientHandle)
-                ->setAxisId($alarm->axisId)
-                ->setMessage($alarm->message)
-                ->setSeverity((int) ($f['Severity'] ?? 0));
-
-            $this->em->persist($entity);
-            $this->em->flush();
-        }
-    }
-}
+$nodeId = $this->opcua->connect()->resolveNodeId('/Objects/2:Machines');
 ```
 <!-- @endcode-block -->
 
-## Custom companion specs
+## Proprietary specifications
 
-For internal / proprietary types:
-
-<!-- @code-block language="php" label="src/Opcua/Nodeset/Acme/AcmeReactorType.php" -->
-```php
-namespace App\Opcua\Nodeset\Acme;
-
-use PhpOpcua\Client\Nodeset\BaseNodesetType;
-use PhpOpcua\Client\Types\DataValue;
-
-class AcmeReactorType extends BaseNodesetType
-{
-    public function getTemperature(): ?DataValue
-    {
-        return $this->readChild('Temperature');
-    }
-
-    public function getPressure(): ?DataValue
-    {
-        return $this->readChild('Pressure');
-    }
-
-    public function getState(): string
-    {
-        return (string) $this->readChild('State')->value;
-    }
-}
-```
-<!-- @endcode-block -->
-
-Use identically:
-
-<!-- @code-block language="php" label="usage" -->
-```php
-$reactor = $this->client->nodeset(
-    \App\Opcua\Nodeset\Acme\AcmeReactorType::class,
-    'ns=2;s=Reactor1',
-);
-
-echo $reactor->getTemperature()->value;
-```
-<!-- @endcode-block -->
-
-## Trade-off
-
-| Approach          | Pros                                            | Cons                                                    |
-| ----------------- | ----------------------------------------------- | ------------------------------------------------------- |
-| Raw browse / read | Universal — works against any OPC UA server     | String-fiddling, no type safety                          |
-| Companion specs   | Type-safe, IDE auto-complete, idiomatic         | Only works against spec-conformant servers              |
-
-If your servers conform (Siemens, Beckhoff, Rockwell), specs
-are dramatically nicer. If bespoke, raw is fine.
-
-## Performance
-
-A typed accessor reads the underlying node lazily.
-`$machine->getProduction()` is one round-trip;
-`$production->getActiveProgram()` is another. For multi-property
-reads, the typed API hides batching — internally uses
-`executeMany()`.
-
-For known property sets, snapshot:
-
-<!-- @code-block language="php" label="snapshot" -->
-```php
-$snapshot = $machine->snapshot([
-    'production.active_program',
-    'production.active_tool',
-    'production.operation_mode',
-    'production.part_count',
-]);
-// One round-trip; $snapshot is an array of resolved values
-```
-<!-- @endcode-block -->
+If your vendor provides a NodeSet2.xml file, generate the same classes from
+it with [`opcua-cli`](https://github.com/php-opcua/opcua-cli)
+(`generate:nodeset`).
 
 ## Where to read next
 
-- [opcua-client-nodeset README](https://github.com/php-opcua/opcua-client-nodeset) —
-  the canonical reference.
-- [Production deployment](./production-deployment.md) — shipping.
+- [opcua-client-nodeset documentation](https://github.com/php-opcua/opcua-client-nodeset) —
+  the specifications included and what each one contains.
+- [Production deployment](./production-deployment.md) — putting
+  everything together.

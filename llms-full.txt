@@ -10,16 +10,16 @@
 - License: MIT
 - PHP: >= 8.2
 - Symfony: 7.4, 8.0+
-- Dependencies: php-opcua/opcua-client ^4.4.0, php-opcua/opcua-session-manager ^4.4.0, psr/event-dispatcher ^1.0, symfony/framework-bundle ^7.4|^8.0, symfony/console ^7.4|^8.0, symfony/dependency-injection ^7.4|^8.0, symfony/config ^7.4|^8.0, symfony/cache ^7.4|^8.0
+- Dependencies: php-opcua/opcua-client ^4.7.1, php-opcua/opcua-session-manager ^4.7.0, psr/event-dispatcher ^1.0, symfony/framework-bundle ^7.4|^8.0, symfony/console ^7.4|^8.0, symfony/dependency-injection ^7.4|^8.0, symfony/config ^7.4|^8.0, symfony/cache ^7.4|^8.0
 
 ## Architecture
 
-OpcuaManager checks for the session manager daemon's IPC endpoint at connection time. If present, ManagedClient (daemon-proxied) is created. Otherwise, a direct Client via ClientBuilder::create()->...->connect() is used. The switch is transparent. The IPC endpoint is auto-selected per platform via PhpOpcua\SessionManager\Ipc\TransportFactory: Unix-domain socket on Linux/macOS (detected with file_exists), TCP loopback on Windows (presence assumed — first IPC call surfaces DaemonException if daemon not running).
+OpcuaManager checks for the session manager daemon's IPC endpoint at connection time. If present, ManagedClient (daemon-proxied) is created. Otherwise, a direct Client via ClientBuilder::create()->...->connect() is used. The switch is transparent. The IPC endpoint is auto-selected per platform via PhpOpcua\SessionManager\Ipc\TransportFactory: Unix-domain socket on Linux/macOS , TCP loopback on Windows. The manager opens the socket to see whether the daemon answers; a socket file left by a crashed daemon does not count.
 
 ```
 Controller/Service → $opcuaManager->connect()
-  ├── socket exists? → ManagedClient (IPC to daemon → TCP to OPC UA server)
-  └── socket missing? → ClientBuilder::create()->...->connect() (direct TCP to OPC UA server)
+  ├── daemon answers? → ManagedClient (IPC to daemon → TCP to OPC UA server)
+  └── otherwise → ClientBuilder::create()->...->connect() (direct TCP to OPC UA server)
 ```
 
 No Facade, no static access. Use dependency injection: type-hint `OpcuaManager` or `OpcUaClientInterface` in constructors, and Symfony's autowiring resolves them automatically.
@@ -100,6 +100,17 @@ php_opcua_symfony_opcua:
 | auto_retry | null | Max reconnection retries |
 | batch_size | null | Max items per batch |
 | browse_max_depth | 10 | Default browseRecursive depth |
+| read_retries | auto_retry | Retries of a read after a lost connection |
+| write_retries | auto_retry | Same for writes. With `0` a write whose response was lost is never sent twice |
+| call_retries | auto_retry | Same for method calls |
+| max_message_size | 16 MiB | Largest response accepted, in bytes. `0` = no limit |
+| max_pages | 10000 | Result pages followed by `browseAll()` and history reads. `0` = no limit |
+| max_empty_pages | 100 | Empty pages in a row accepted. `0` = no limit |
+| session_timeout | client default | Session timeout requested from the server, in **milliseconds** |
+| recreate_expired_session | true | Recreate a session the server has expired |
+| renew_security_token | true | Renew the security token before it expires |
+| reactivate_session | true | Keep the session when reconnecting |
+| verify_application_uri | true | Check the ApplicationUri of the server certificate |
 | trust_store_path | null | Directory for trusted/rejected server certificates |
 | trust_policy | null | Trust policy: fingerprint, fingerprint+expiry, full |
 | auto_accept | false | Auto-accept unknown server certificates on first connection |
@@ -163,7 +174,7 @@ The `OpcUaClientInterface` alias is a factory-based service definition that call
 - disconnect(?string $name = null): void — disconnect and remove from cache
 - disconnectAll(): void — disconnect all tracked connections
 - getDefaultConnection(): string — default connection name
-- isSessionManagerRunning(): bool — check if daemon socket exists
+- isSessionManagerRunning(): bool — check if the daemon answers on its socket
 
 ### Proxied Methods (via __call to default connection)
 
@@ -425,13 +436,13 @@ Coverage:
 Register listeners via `#[AsEventListener]` attribute:
 
 ```php
-use PhpOpcua\Client\Event\Connected;
+use PhpOpcua\Client\Event\ClientConnected;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
 #[AsEventListener]
 class OpcuaConnectionListener
 {
-    public function __invoke(Connected $event): void
+    public function __invoke(ClientConnected $event): void
     {
         // Handle connection established
     }
@@ -444,7 +455,7 @@ Or via `services.yaml` tag:
 services:
     App\EventListener\OpcuaConnectionListener:
         tags:
-            - { name: kernel.event_listener, event: PhpOpcua\Client\Event\Connected }
+            - { name: kernel.event_listener, event: PhpOpcua\Client\Event\ClientConnected }
 ```
 
 ## Exceptions
@@ -528,7 +539,7 @@ Certificate trust management via FileTrustStore with configurable TrustPolicy.
 
 ```php
 use PhpOpcua\Client\Testing\MockClient;
-use PhpOpcua\Client\DataValue;
+use PhpOpcua\Client\Types\DataValue;
 
 $mock = MockClient::create()
     ->onRead('i=2259', fn() => DataValue::ofInt32(0));
@@ -579,7 +590,7 @@ self::getContainer()->set(OpcUaClientInterface::class, $mock);
 
 ## Testing
 
-5 unit test files (BundleTest, ConfigurationTest, OpcuaManagerTest, OpcuaManagerLoggerTest, SessionCommandTest — ~166 `it()` blocks) + 9 integration test files (BrowseTest, ConnectionStateTest, ConnectionTest, ErrorHandlingTest, MethodCallTest, ReadTest, StringNodeIdTest, SubscriptionTest, WriteTest — ~59 `it()` blocks). Uses Pest PHP. Integration tests require `uanetstandard-test-suite@v1.5.0` Docker containers (HTTPS Binary on `:4852`, Security Key Service on `:4851`, ECC NIST/Brainpool on `:4848`/`:4849`, open62541 historizing on `:24842`).
+5 unit test files (BundleTest, ConfigurationTest, OpcuaManagerTest, OpcuaManagerLoggerTest, SessionCommandTest) + 10 integration test files (BrowseTest, ConnectionStateTest, ConnectionTest, ErrorHandlingTest, MethodCallTest, ReadTest, StringNodeIdTest, SessionManagerFallbackTest, SubscriptionTest, WriteTest). Uses Pest PHP. Integration tests require `uanetstandard-test-suite@v1.5.5` Docker containers (HTTPS Binary on `:4852`, Security Key Service on `:4851`, ECC NIST/Brainpool on `:4848`/`:4849`, open62541 historizing on `:24842`).
 
 ```bash
 ./vendor/bin/pest tests/Unit/

@@ -52,14 +52,14 @@ Naming is a convention — the bundle doesn't enforce it.
 php_opcua_symfony_opcua:
     session_manager:
         socket_path: '%env(OPCUA_SOCKET_PATH)%'
-        auth_token:  '%env(secret:OPCUA_AUTH_TOKEN)%'
+        auth_token:  '%env(OPCUA_AUTH_TOKEN)%'
         auto_publish: '%env(bool:OPCUA_AUTO_PUBLISH)%'
 
     connections:
         default:
             endpoint:   '%env(OPCUA_ENDPOINT)%'
             username:   '%env(OPCUA_USERNAME)%'
-            password:   '%env(secret:OPCUA_PASSWORD)%'
+            password:   '%env(OPCUA_PASSWORD)%'
             timeout:    '%env(float:OPCUA_TIMEOUT)%'
 ```
 <!-- @endcode-block -->
@@ -139,16 +139,17 @@ In YAML:
 ```text
 php_opcua_symfony_opcua:
     session_manager:
-        auth_token:  '%env(secret:OPCUA_AUTH_TOKEN)%'
+        auth_token:  '%env(OPCUA_AUTH_TOKEN)%'
 
     connections:
         default:
-            password: '%env(secret:OPCUA_PASSWORD)%'
+            password: '%env(OPCUA_PASSWORD)%'
 ```
 <!-- @endcode-block -->
 
-The `secret:` prefix tells Symfony to consult the vault first,
-falling back to a regular env var if no secret is set.
+A secret is read like any other variable. A real environment variable, or
+one defined in a `.env` file, takes precedence over the vault: remove it
+from there after storing it as a secret.
 
 See the [Symfony secrets documentation](https://symfony.com/doc/current/configuration/secrets.html)
 for the full vault workflow.
@@ -176,7 +177,10 @@ else stays out of git.
 | `OPCUA_AUTO_PUBLISH=false`      | `%env(bool:OPCUA_*)%`    | `false`         |
 | `OPCUA_TIMEOUT=5.5`             | `%env(float:OPCUA_*)%`   | `5.5` (float)   |
 | `OPCUA_MAX_SESSIONS=100`        | `%env(int:OPCUA_*)%`     | `100` (int)     |
-| `OPCUA_CERT_DIRS=/a,/b,/c`      | `%env(csv:OPCUA_*)%`     | `['/a','/b','/c']` |
+
+`allowed_cert_dirs`, `log_channel` and `cache_pool` are needed when the
+container is compiled: write them in the YAML, not in a variable. For
+`socket_mode`, `int:` reads a decimal number: `0660` is `432`.
 
 Use the right processor — boolean coercion without `bool:`
 silently turns `"false"` into the truthy string `"false"`.
@@ -200,7 +204,7 @@ request automatically.
 
 - [ ] No real password committed in `.env`.
 - [ ] `.env.local` and `.env.<env>.local` are in `.gitignore`.
-- [ ] Production passwords come from `secret:` (vault) or from
+- [ ] Production passwords come from the secrets vault or from
       an external secrets manager via `EnvironmentFile=` in
       systemd.
 - [ ] The OPC UA daemon's `auth_token` is set in production.

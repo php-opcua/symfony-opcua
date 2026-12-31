@@ -166,7 +166,7 @@ final class TrustBootstrapCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         // Operator runs this once per server (with auto_accept temporarily on)
-        $this->opcua->connect()->read('i=2256');   // forces a connection + cert pin
+        $this->opcua->connect()->read('i=2259');   // forces a connection + cert pin
         $output->writeln('Cert pinned. Verify with vendor/bin/opcua trust:list');
         return Command::SUCCESS;
     }
